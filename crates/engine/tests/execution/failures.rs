@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use ironpipe_core::{
-    LogEntry, LogLevel, OnError, RunLauncher, RunStatus, ScriptError, ScriptErrorKind,
-    ScriptOutput, StepStatus, testkit::{FakeScriptEngine, WorkflowBuilder},
+    LogEntry, LogLevel, OnError, RunStatus, ScriptError, ScriptErrorKind, ScriptOutput, StepStatus,
+    testkit::{FakeScriptEngine, WorkflowBuilder},
 };
 use ironpipe_engine::EngineConfig;
 use serde_json::json;
@@ -32,7 +32,10 @@ async fn stop_fails_the_run_and_cancels_the_other_running_steps() {
     assert_eq!(error.error.code, "boom");
     let state = h.state(id).await;
     assert_eq!(state.run.status, RunStatus::Failed);
-    assert_eq!(state.run.error.as_ref().unwrap().node_id.as_deref(), Some("bad"));
+    assert_eq!(
+        state.run.error.as_ref().unwrap().node_id.as_deref(),
+        Some("bad")
+    );
     assert_eq!(status(&state, "bad"), Some(StepStatus::Failed));
     assert_eq!(status(&state, "slow"), Some(StepStatus::Cancelled));
     assert_eq!(status(&state, "after_bad"), None);
@@ -59,7 +62,15 @@ async fn continue_passes_the_input_on_with_an_error_field() {
     assert_eq!(out["trail"], json!(["t", "next"]));
     let state = h.state(id).await;
     assert_eq!(status(&state, "bad"), Some(StepStatus::Failed));
-    assert!(state.steps.iter().find(|s| s.node_id == "bad").unwrap().error.is_some());
+    assert!(
+        state
+            .steps
+            .iter()
+            .find(|s| s.node_id == "bad")
+            .unwrap()
+            .error
+            .is_some()
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -78,7 +89,10 @@ async fn error_output_sends_the_error_to_its_own_output() {
         .build();
     let (id, result) = h.run(&wf).await;
     assert_eq!(result.status, RunStatus::Success);
-    assert_eq!(first(&result)["error"]["message"], "The step failed on purpose.");
+    assert_eq!(
+        first(&result)["error"]["message"],
+        "The step failed on purpose."
+    );
     let state = h.state(id).await;
     assert_eq!(status(&state, "fine"), Some(StepStatus::Skipped));
     assert_eq!(status(&state, "handler"), Some(StepStatus::Success));
@@ -97,9 +111,16 @@ async fn a_panic_becomes_a_failed_step_and_the_engine_keeps_working() {
     assert_eq!(result.error.as_ref().unwrap().error.code, "panic");
     let state = h.state(id).await;
     assert_eq!(status(&state, "boom"), Some(StepStatus::Failed));
-    assert!(state.steps.iter().find(|s| s.node_id == "boom").unwrap().logs[0]
-        .message
-        .contains("test panic"));
+    assert!(
+        state
+            .steps
+            .iter()
+            .find(|s| s.node_id == "boom")
+            .unwrap()
+            .logs[0]
+            .message
+            .contains("test panic")
+    );
 
     let mut handled = wf.clone();
     handled.nodes[1].on_error = OnError::Continue;
@@ -169,8 +190,16 @@ async fn script_logs_reach_the_step_log_once_on_success_and_on_failure() {
     assert_eq!(result.status, RunStatus::Success);
     assert_eq!(first(&result)["value"], json!({ "ok": true }));
     let state = h.state(id).await;
-    let logs = &state.steps.iter().find(|s| s.node_id == "good").unwrap().logs;
-    assert_eq!(logs.iter().map(|l| l.message.as_str()).collect::<Vec<_>>(), ["hello", "world"]);
+    let logs = &state
+        .steps
+        .iter()
+        .find(|s| s.node_id == "good")
+        .unwrap()
+        .logs;
+    assert_eq!(
+        logs.iter().map(|l| l.message.as_str()).collect::<Vec<_>>(),
+        ["hello", "world"]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -195,7 +224,16 @@ async fn scripts_see_input_earlier_steps_variables_and_the_workflow() {
     assert_eq!(result.status, RunStatus::Success, "{:?}", result.error);
     let state = h.state(id).await;
     let value = |id: &str| {
-        state.steps.iter().find(|s| s.node_id == id).unwrap().output.as_ref().unwrap()["main"][0].json["value"].clone()
+        state
+            .steps
+            .iter()
+            .find(|s| s.node_id == id)
+            .unwrap()
+            .output
+            .as_ref()
+            .unwrap()["main"][0]
+            .json["value"]
+            .clone()
     };
     assert_eq!(value("n"), 1);
     assert_eq!(value("prev"), 1);

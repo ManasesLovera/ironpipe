@@ -18,7 +18,7 @@ use std::{
 use chrono_tz::Tz;
 use futures_util::FutureExt;
 use ironpipe_core::{
-    EngineError, ERROR_PORT, Item, JsonMap, LogEntry, LogLevel, MAIN_PORT, Node, NodeError,
+    ERROR_PORT, EngineError, Item, JsonMap, LogEntry, LogLevel, MAIN_PORT, Node, NodeError,
     NodeOutcome, NodeSpec, OnError, ParentRun, PortMap, Retry, RunError, RunEventKind, RunInfo,
     RunMode, RunResult, RunStatus, SaveRuns, StepData, StepStatus, StepSummary, VersionId,
     limits::{MAX_ATTEMPTS, MAX_PARALLEL_STEPS},
@@ -117,7 +117,9 @@ async fn execute(frame: Arc<RunFrame>, spec: RunSpec) {
                 node_id: None,
                 error: error.into(),
             };
-            frame.finish(RunStatus::Failed, Some(error), Vec::new()).await;
+            frame
+                .finish(RunStatus::Failed, Some(error), Vec::new())
+                .await;
             return;
         }
     };
@@ -408,10 +410,7 @@ impl Driver {
                 tracing::error!(run = %self.shared.info.run_id, %join_error, "a step task failed");
                 Some(End::Failed(RunError {
                     node_id,
-                    error: NodeError::new(
-                        "internal",
-                        "The engine failed while running the step.",
-                    ),
+                    error: NodeError::new("internal", "The engine failed while running the step."),
                 }))
             }
             Ok((id, Err(error))) => {
@@ -439,9 +438,8 @@ impl Driver {
     /// skipped and disabled ones, are settled at once, which can make more steps ready.
     async fn dispatch(&mut self) -> Result<Option<RunError>, StoreError> {
         while let Some(&at) = self.ready.iter().next() {
-            let inline = !self.any_delivered(at)
-                || self.node_spec(at).disabled
-                || self.mocked(at).is_some();
+            let inline =
+                !self.any_delivered(at) || self.node_spec(at).disabled || self.mocked(at).is_some();
             if !inline && self.running.len() >= MAX_PARALLEL_STEPS {
                 break;
             }
@@ -513,8 +511,15 @@ impl Driver {
         let spec = &workflow.nodes[self.plan.nodes[at].index];
 
         if !self.any_delivered(at) {
-            self.settle_inline(at, seq, StepStatus::Skipped, &PortMap::new(), None, Vec::new())
-                .await?;
+            self.settle_inline(
+                at,
+                seq,
+                StepStatus::Skipped,
+                &PortMap::new(),
+                None,
+                Vec::new(),
+            )
+            .await?;
             return Ok(None);
         }
         let input = self.assemble(at);
@@ -523,8 +528,15 @@ impl Driver {
                 MAIN_PORT.to_owned(),
                 input.get(MAIN_PORT).cloned().unwrap_or_default(),
             )]);
-            self.settle_inline(at, seq, StepStatus::Success, &input, Some(output), Vec::new())
-                .await?;
+            self.settle_inline(
+                at,
+                seq,
+                StepStatus::Success,
+                &input,
+                Some(output),
+                Vec::new(),
+            )
+            .await?;
             return Ok(None);
         }
         if let Some(mock) = self.mocked(at).cloned() {
@@ -651,7 +663,12 @@ impl Driver {
 
 fn step_data(output: &PortMap) -> StepData {
     StepData {
-        items: output.values().flatten().cloned().collect::<Vec<_>>().into(),
+        items: output
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 
@@ -831,7 +848,13 @@ async fn run_step(job: StepJob) -> StepDone {
             }
             OnError::Continue | OnError::ErrorOutput => {
                 let output = failure_output(spec, &*node, &input, &error);
-                let saved = record(StepStatus::Failed, attempt, Some(&output), Some(&error), true);
+                let saved = record(
+                    StepStatus::Failed,
+                    attempt,
+                    Some(&output),
+                    Some(&error),
+                    true,
+                );
                 save_and_announce(&frame, saved, duration_ms).await?;
                 StepResult::Finished(Arc::new(output))
             }
@@ -856,7 +879,10 @@ async fn run_attempt(
     token: &CancellationToken,
 ) -> Attempt {
     let guarded = async {
-        match AssertUnwindSafe(node.execute(ctx, input)).catch_unwind().await {
+        match AssertUnwindSafe(node.execute(ctx, input))
+            .catch_unwind()
+            .await
+        {
             Ok(Ok(NodeOutcome::Output(output))) => Attempt::Output(output),
             Ok(Ok(NodeOutcome::Suspend(_))) => Attempt::Error(suspend_unavailable()),
             Ok(Err(error)) => Attempt::Error(error),

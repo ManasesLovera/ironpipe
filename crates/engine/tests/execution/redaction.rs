@@ -11,7 +11,10 @@ const TOKEN: &str = "s3cr3t-token-value";
 
 fn leaking(extra: serde_json::Value) -> ironpipe_core::Workflow {
     let mut params = json!({ "leak": "api" });
-    params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    params
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
     WorkflowBuilder::new("leak")
         .spec(trigger("t"))
         .spec(step("a").with_params(params))
@@ -34,7 +37,11 @@ async fn an_echoed_credential_is_stored_redacted_everywhere() {
 
     let state = h.state(id).await;
     let events = watcher.await.unwrap();
-    for text in [format!("{state:?}"), format!("{events:?}"), format!("{result:?}")] {
+    for text in [
+        format!("{state:?}"),
+        format!("{events:?}"),
+        format!("{result:?}"),
+    ] {
         assert!(!text.contains(TOKEN), "the token leaked: {text}");
     }
     // Embedded in a longer string, the surrounding text stays.
@@ -74,7 +81,10 @@ async fn secrets_in_errors_and_details_are_redacted() {
     for text in [format!("{state:?}"), format!("{events:?}")] {
         assert!(!text.contains(TOKEN), "the token leaked: {text}");
     }
-    assert_eq!(state.run.error.unwrap().error.message, "rejected [redacted]");
+    assert_eq!(
+        state.run.error.unwrap().error.message,
+        "rejected [redacted]"
+    );
 }
 
 #[tokio::test(start_paused = true)]

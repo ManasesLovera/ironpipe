@@ -13,7 +13,13 @@ use tokio::time::Instant;
 
 use crate::harness::{Harness, status, step, trigger};
 
-fn flaky(id: &str, params: serde_json::Value, attempts: u32, delay_ms: u64, backoff: Backoff) -> ironpipe_core::NodeSpec {
+fn flaky(
+    id: &str,
+    params: serde_json::Value,
+    attempts: u32,
+    delay_ms: u64,
+    backoff: Backoff,
+) -> ironpipe_core::NodeSpec {
     let mut spec = step(id).with_params(params);
     spec.retry.max_attempts = attempts;
     spec.retry.delay_ms = delay_ms;
@@ -41,7 +47,11 @@ async fn fixed_backoff_waits_between_attempts() {
     let state = h.state(id).await;
     let a = state.steps.iter().find(|s| s.node_id == "a").unwrap();
     assert_eq!(a.attempts, 3);
-    assert!(a.logs.iter().any(|l| l.message.contains("Attempt 1 of 3 failed")));
+    assert!(
+        a.logs
+            .iter()
+            .any(|l| l.message.contains("Attempt 1 of 3 failed"))
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -109,7 +119,10 @@ async fn the_run_timeout_stops_the_run() {
     let (id, result) = h.run(&wf).await;
     assert_eq!(result.status, RunStatus::Failed);
     let error = result.error.unwrap();
-    assert_eq!((error.node_id, error.error.code.as_str()), (None, "run_timeout"));
+    assert_eq!(
+        (error.node_id, error.error.code.as_str()),
+        (None, "run_timeout")
+    );
     assert_eq!(began.elapsed(), Duration::from_millis(500));
     assert_eq!(status(&h.state(id).await, "a"), Some(StepStatus::Cancelled));
 }
@@ -139,7 +152,10 @@ async fn cancelling_during_backoff_ends_the_run_without_waiting() {
     let events = watcher.await.unwrap();
     assert!(matches!(
         events.last().unwrap().kind,
-        RunEventKind::RunFinished { status: RunStatus::Cancelled, .. }
+        RunEventKind::RunFinished {
+            status: RunStatus::Cancelled,
+            ..
+        }
     ));
 }
 
@@ -164,7 +180,10 @@ async fn cancel_refuses_runs_that_ended_and_runs_that_do_not_exist() {
     let wf = single(step("a"));
     let (id, result) = h.run(&wf).await;
     assert_eq!(result.status, RunStatus::Success);
-    assert!(matches!(h.engine.cancel(id).await, Err(EngineError::Conflict(_))));
+    assert!(matches!(
+        h.engine.cancel(id).await,
+        Err(EngineError::Conflict(_))
+    ));
     assert!(matches!(
         h.engine.cancel(ironpipe_core::RunId::new()).await,
         Err(EngineError::NotFound(_))

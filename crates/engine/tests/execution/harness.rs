@@ -25,8 +25,8 @@ use std::{
 use ironpipe_core::{
     Credential, CredentialError, CredentialId, CredentialResolver, Item, LogLevel, Node,
     NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry, NodeSpec,
-    PortMap, RunEvent, RunEventKind, RunHandle, RunId, RunLauncher, RunMode, RunRequest,
-    RunResult, Secret, Workflow, WorkflowId, async_trait,
+    PortMap, RunEvent, RunEventKind, RunHandle, RunId, RunLauncher, RunMode, RunRequest, RunResult,
+    Secret, Workflow, WorkflowId, async_trait,
     store::{RunState, RunStore, WorkflowStore},
     testkit::{FakeClock, FakeScriptEngine, MemoryStore},
 };
@@ -53,7 +53,12 @@ impl Probe {
 
     /// How many times a node was started.
     pub fn started(&self, id: &str) -> usize {
-        self.starts.lock().unwrap().iter().filter(|s| *s == id).count()
+        self.starts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| *s == id)
+            .count()
     }
 
     pub fn gate(&self, name: &str) -> Arc<Semaphore> {
@@ -300,7 +305,11 @@ impl Harness {
     pub async fn request(&self, workflow: &Workflow, trigger: &str) -> RunRequest {
         let workflow_id = WorkflowId::new();
         self.store
-            .create_workflow(workflow_id, workflow.clone(), ironpipe_core::Clock::now(&*self.clock))
+            .create_workflow(
+                workflow_id,
+                workflow.clone(),
+                ironpipe_core::Clock::now(&*self.clock),
+            )
             .await
             .unwrap();
         RunRequest {
@@ -331,7 +340,11 @@ impl Harness {
     }
 
     pub async fn state(&self, run: RunId) -> RunState {
-        self.store.load_run(run).await.unwrap().expect("the run is stored")
+        self.store
+            .load_run(run)
+            .await
+            .unwrap()
+            .expect("the run is stored")
     }
 
     /// Collects every event of the run, checking against the store as they arrive that
@@ -349,9 +362,18 @@ impl Harness {
                 };
                 let state = store.load_run(run).await.unwrap();
                 match &event.kind {
-                    RunEventKind::StepStarted { node_id, attempt, .. } => {
-                        let step = state.unwrap().steps.into_iter().find(|s| &s.node_id == node_id);
-                        assert!(step.unwrap().attempts >= *attempt, "step_started before save");
+                    RunEventKind::StepStarted {
+                        node_id, attempt, ..
+                    } => {
+                        let step = state
+                            .unwrap()
+                            .steps
+                            .into_iter()
+                            .find(|s| &s.node_id == node_id);
+                        assert!(
+                            step.unwrap().attempts >= *attempt,
+                            "step_started before save"
+                        );
                     }
                     RunEventKind::StepFinished(summary) => {
                         let step = state
@@ -392,7 +414,11 @@ impl Default for Harness {
 
 /// The status of a step in a stored run.
 pub fn status(state: &RunState, id: &str) -> Option<ironpipe_core::StepStatus> {
-    state.steps.iter().find(|s| s.node_id == id).map(|s| s.status)
+    state
+        .steps
+        .iter()
+        .find(|s| s.node_id == id)
+        .map(|s| s.status)
 }
 
 /// The first item of a result.

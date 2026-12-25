@@ -34,9 +34,18 @@ async fn linear_run_passes_items_along() {
     let state = h.state(id).await;
     assert_eq!(state.run.status, RunStatus::Success);
     assert!(state.run.started_at.is_some() && state.run.ended_at.is_some());
-    let order: Vec<_> = state.steps.iter().map(|s| (s.node_id.as_str(), s.seq)).collect();
+    let order: Vec<_> = state
+        .steps
+        .iter()
+        .map(|s| (s.node_id.as_str(), s.seq))
+        .collect();
     assert_eq!(order, [("t", 1), ("a", 2), ("b", 3)]);
-    assert!(state.steps.iter().all(|s| s.status == StepStatus::Success && s.attempts == 1));
+    assert!(
+        state
+            .steps
+            .iter()
+            .all(|s| s.status == StepStatus::Success && s.attempts == 1)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -86,7 +95,10 @@ async fn a_join_runs_once_with_inputs_in_edge_order() {
     let state = h.state(id).await;
     let input = &state.steps.iter().find(|s| s.node_id == "j").unwrap().input;
     let trails = |port: &str| -> Vec<serde_json::Value> {
-        input[port].iter().map(|i| i.json["trail"].clone()).collect()
+        input[port]
+            .iter()
+            .map(|i| i.json["trail"].clone())
+            .collect()
     };
     assert_eq!(trails("main"), [json!(["t", "b"]), json!(["t", "a"])]);
     assert_eq!(trails("other"), [json!(["t", "a"])]);
@@ -135,7 +147,10 @@ async fn a_join_with_one_skipped_edge_still_runs() {
     assert_eq!(status(&state, "only_no"), Some(StepStatus::Skipped));
     assert_eq!(h.probe.started("j"), 1);
     // `j` only got the items of the edge that was delivered.
-    assert_eq!(first(&result)["trail"], json!(["t", "choose", "on_yes", "j"]));
+    assert_eq!(
+        first(&result)["trail"],
+        json!(["t", "choose", "on_yes", "j"])
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -265,7 +280,10 @@ async fn a_run_stops_at_the_target_and_reuses_earlier_output() {
     let result = handle.result.await.unwrap();
     assert_eq!(result.status, RunStatus::Success);
     assert_eq!(first(&result), json!({ "from_a": 7, "trail": ["b"] }));
-    assert_eq!(h.probe.started("t") + h.probe.started("a") + h.probe.started("c"), 0);
+    assert_eq!(
+        h.probe.started("t") + h.probe.started("a") + h.probe.started("c"),
+        0
+    );
     let state = h.state(id).await;
     assert_eq!(state.steps.len(), 1);
 
@@ -295,7 +313,11 @@ async fn invalid_requests_are_refused_before_anything_is_stored() {
     assert!(matches!(error, EngineError::Invalid { ref issues, .. } if !issues.is_empty()));
     assert!(h.store.load_run(id).await.unwrap().is_none());
 
-    let ok = WorkflowBuilder::new("ok").spec(trigger("t")).spec(step("a")).edge("t", "a").build();
+    let ok = WorkflowBuilder::new("ok")
+        .spec(trigger("t"))
+        .spec(step("a"))
+        .edge("t", "a")
+        .build();
     let mut request = h.request(&ok, "a").await;
     assert!(matches!(
         h.engine.start(request.clone()).await,
@@ -303,7 +325,10 @@ async fn invalid_requests_are_refused_before_anything_is_stored() {
     ));
     request.trigger_node = "t".into();
     request.target_node = Some("missing".into());
-    assert!(matches!(h.engine.start(request).await, Err(EngineError::Invalid { .. })));
+    assert!(matches!(
+        h.engine.start(request).await,
+        Err(EngineError::Invalid { .. })
+    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -331,10 +356,16 @@ async fn the_event_stream_replays_to_the_stored_state() {
     let state = h.state(id).await;
 
     assert!(events.windows(2).all(|w| w[0].id < w[1].id));
-    assert!(matches!(events.first().unwrap().kind, RunEventKind::RunStarted));
+    assert!(matches!(
+        events.first().unwrap().kind,
+        RunEventKind::RunStarted
+    ));
     assert!(matches!(
         events.last().unwrap().kind,
-        RunEventKind::RunFinished { status: RunStatus::Success, .. }
+        RunEventKind::RunFinished {
+            status: RunStatus::Success,
+            ..
+        }
     ));
     for step in &state.steps {
         let finished: Vec<_> = events
@@ -345,7 +376,10 @@ async fn the_event_stream_replays_to_the_stored_state() {
             })
             .collect();
         assert_eq!(finished.len(), 1, "one finish per step: {}", step.node_id);
-        assert_eq!((finished[0].status, finished[0].seq), (step.status, step.seq));
+        assert_eq!(
+            (finished[0].status, finished[0].seq),
+            (step.status, step.seq)
+        );
         let started = events
             .iter()
             .filter(|e| matches!(&e.kind, RunEventKind::StepStarted { node_id, .. } if *node_id == step.node_id))

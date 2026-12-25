@@ -25,7 +25,10 @@ impl std::fmt::Display for PlanError {
             Self::UnknownTrigger(id) => write!(f, "The trigger step {id} does not exist."),
             Self::UnknownTarget(id) => write!(f, "The target step {id} does not exist."),
             Self::TargetUnreachable(id) => {
-                write!(f, "The step {id} cannot be reached from the chosen trigger.")
+                write!(
+                    f,
+                    "The step {id} cannot be reached from the chosen trigger."
+                )
             }
         }
     }

@@ -11,8 +11,8 @@ use std::{
 };
 
 use ironpipe_core::{
-    Clock, CredentialResolver, EngineError, NodeGroup, NodeRegistry, ResumeData, RunEvent, RunHandle,
-    RunId, RunLauncher, RunRequest, RunStatus, ScriptEngine, SuspensionId, async_trait,
+    Clock, CredentialResolver, EngineError, NodeGroup, NodeRegistry, ResumeData, RunEvent,
+    RunHandle, RunId, RunLauncher, RunRequest, RunStatus, ScriptEngine, SuspensionId, async_trait,
     broadcast,
     store::{NewRun, Store, StoreError},
     validate,
@@ -212,12 +212,7 @@ impl RunLauncher for Engine {
 
         // A run that is already queued in the store, such as one made by a schedule, is
         // started as it was stored. Anything else with this ID is a conflict.
-        let (run, exists) = match services
-            .store
-            .load_run(run_id)
-            .await
-            .map_err(from_store)?
-        {
+        let (run, exists) = match services.store.load_run(run_id).await.map_err(from_store)? {
             Some(state) if state.run.status == RunStatus::Queued => (state.run.run, true),
             Some(_) => {
                 return Err(EngineError::Conflict(
@@ -339,11 +334,7 @@ impl RunLauncher for Engine {
     }
 
     // TASK 11 HOOK: claim the suspension, load the run, and continue it.
-    async fn resume(
-        &self,
-        suspension: SuspensionId,
-        data: ResumeData,
-    ) -> Result<(), EngineError> {
+    async fn resume(&self, suspension: SuspensionId, data: ResumeData) -> Result<(), EngineError> {
         let _ = data;
         Err(EngineError::Internal(format!(
             "Resuming the suspension {suspension} is not available yet."
@@ -382,7 +373,9 @@ impl RunLauncher for Engine {
             .set_run_status(run, RunStatus::Cancelled, None, now)
             .await
             .map_err(|error| match error {
-                StoreError::Conflict(_) => EngineError::Conflict("The run already ended.".to_owned()),
+                StoreError::Conflict(_) => {
+                    EngineError::Conflict("The run already ended.".to_owned())
+                }
                 other => from_store(other),
             })?;
         inner.channel(run, false).emit(

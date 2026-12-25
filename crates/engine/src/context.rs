@@ -164,12 +164,7 @@ impl Redactor {
             headers: response
                 .headers
                 .iter()
-                .map(|(name, value)| {
-                    (
-                        self.text(name).into_owned(),
-                        self.text(value).into_owned(),
-                    )
-                })
+                .map(|(name, value)| (self.text(name).into_owned(), self.text(value).into_owned()))
                 .collect(),
             body: match &response.body {
                 ResponseBody::Empty => ResponseBody::Empty,
@@ -273,7 +268,9 @@ impl StepIo {
             state.full = true;
             LogEntry {
                 level: LogLevel::Warn,
-                message: format!("The log reached {MAX_LOG_ENTRIES} lines. Later lines are dropped."),
+                message: format!(
+                    "The log reached {MAX_LOG_ENTRIES} lines. Later lines are dropped."
+                ),
             }
         } else {
             self.frame.redactor.entry(&LogEntry {
@@ -295,7 +292,11 @@ impl StepIo {
         let held = self.frame.redactor.held_back(&state.pending);
         let ready = state.pending.len() - held;
         if ready > 0 {
-            let text = self.frame.redactor.text(&state.pending[..ready]).into_owned();
+            let text = self
+                .frame
+                .redactor
+                .text(&state.pending[..ready])
+                .into_owned();
             state.pending.drain(..ready);
             self.send_text(text);
         }
@@ -535,7 +536,10 @@ mod tests {
             "Bearer [redacted] and [redacted] again"
         );
         let value = json!({ "s3cr3t-token": ["x s3cr3t-token y", 5, null] });
-        assert_eq!(r.value(&value), json!({ "[redacted]": ["x [redacted] y", 5, null] }));
+        assert_eq!(
+            r.value(&value),
+            json!({ "[redacted]": ["x [redacted] y", 5, null] })
+        );
     }
 
     #[test]

@@ -4,9 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use ironpipe_core::{
-    Edge, RunStatus, StepStatus, Workflow, testkit::WorkflowBuilder,
-};
+use ironpipe_core::{Edge, RunStatus, StepStatus, Workflow, testkit::WorkflowBuilder};
 use proptest::prelude::*;
 use serde_json::json;
 
@@ -30,25 +28,35 @@ fn graph() -> impl Strategy<Value = Graph> {
             prop::collection::vec(any::<[bool; 2]>(), nodes),
             prop::collection::vec((0..nodes, 0..2usize, 0..nodes), 0..24),
         )
-            .prop_map(|(nodes, emits, edges)| Graph {
-                nodes,
-                emits,
-                edges: edges
+            .prop_map(|(nodes, emits, edges)| {
+                let edges: BTreeSet<_> = edges
                     .into_iter()
                     .filter_map(|(a, port, b)| (a < b).then_some((a, port, b)))
-                    .collect(),
+                    .collect();
+                Graph {
+                    nodes,
+                    emits,
+                    edges: edges.into_iter().collect(),
+                }
             })
     })
 }
 
 fn name(i: usize) -> String {
-    if i == 0 { "t".to_owned() } else { format!("n{i}") }
+    if i == 0 {
+        "t".to_owned()
+    } else {
+        format!("n{i}")
+    }
 }
 
 fn workflow(g: &Graph) -> Workflow {
     let mut builder = WorkflowBuilder::new("random");
     for i in 0..g.nodes {
-        let emit: Vec<_> = (0..2).filter(|p| g.emits[i][*p]).map(|p| PORTS[p]).collect();
+        let emit: Vec<_> = (0..2)
+            .filter(|p| g.emits[i][*p])
+            .map(|p| PORTS[p])
+            .collect();
         let params = json!({ "outputs": PORTS, "emit": emit });
         builder = builder.spec(if i == 0 {
             trigger("t").with_params(params)
