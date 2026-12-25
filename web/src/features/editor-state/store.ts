@@ -202,6 +202,13 @@ export function createEditorStore(initial: Workflow, initialCatalog: readonly No
       params: Object.fromEntries(
         descriptor.params.filter((f) => f.default !== null).map((f) => [f.key, structuredClone(f.default)]),
       ),
+      disabled: false,
+      notes: "",
+      on_error: "stop",
+      always_output: false,
+      retry: { max_attempts: 1, delay_ms: 1000, backoff: "fixed" },
+      timeout_ms: 60_000,
+      mock_output: null,
     };
 
     let nodes = workflow.nodes;
