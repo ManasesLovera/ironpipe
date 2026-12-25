@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ironpipe design systems</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;font:14px/1.45 var(--font);background:var(--bg);color:var(--fg)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+
+/* Picker: neutral, not part of any system */
+#picker{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 16px;background:#fff;color:#222;border-bottom:1px solid #ccc;font:14px/1.4 system-ui,sans-serif}
+#picker label{display:flex;gap:6px;align-items:center;margin:0;color:#222;font-size:14px}
+#picker select{padding:6px 10px;border:1px solid #888;border-radius:6px;background:#fff;color:#222}
+#picker :focus-visible{outline-color:#1d5fc4}
+#picker p{margin:0;flex:1 1 340px;color:#444}
+
+#app{flex:1;min-height:0;display:flex;flex-direction:column}
+.top{display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:var(--bw) solid var(--line)}
+.top .name{flex:1;color:var(--mut)}
+.body{flex:1;min-height:0;display:grid;grid-template-columns:190px minmax(0,1fr) 290px;grid-template-rows:minmax(0,1fr) auto}
+.pane{overflow:auto;padding:16px;min-width:0}
+.side{background:var(--panel);grid-row:1/3}
+.side.l{border-right:var(--bw) solid var(--line)}
+.side.r{border-left:var(--bw) solid var(--line);grid-column:3}
+.runs{grid-column:2;grid-row:2;background:var(--panel);border-top:var(--bw) solid var(--line)}
+.canvas{background-image:var(--grid);background-size:20px 20px}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:13px;color:var(--mut);margin:18px 0 8px;font-weight:600}
+h3:first-child{margin-top:0}
+.mut{color:var(--mut)}
+
+/* Components */
+.btn{padding:7px 14px;border:var(--bw) solid var(--line);border-radius:var(--rs);background:var(--card)}
+.btn:hover{border-color:var(--mut)}
+.btn.main{background:var(--ac);border-color:var(--ac);color:var(--on);font-weight:600}
+.btn.bad{color:var(--bad);border-color:var(--bad);background:transparent}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+label{display:block;margin:0 0 12px;color:var(--mut);font-size:13px}
+label input:not([type=checkbox]),label textarea,label .sel-in{display:block;width:100%;margin-top:4px;padding:8px 10px;border:var(--bw) solid var(--line);border-radius:var(--rs);background:var(--bg);color:var(--fg)}
+label textarea,label .code{min-height:76px;font-family:var(--mono);font-size:13px;resize:vertical}
+label input.code{min-height:0}
+.check{display:flex;gap:8px;align-items:center;color:var(--fg)}
+.check input{accent-color:var(--ac)}
+.item{display:flex;gap:10px;align-items:center;padding:6px 8px;margin-bottom:6px;border:var(--bw) solid var(--line);border-radius:var(--rs);background:var(--card)}
+.ic{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:var(--rs);background:var(--bg);color:var(--fg);font:700 11px var(--mono)}
+pre{margin:0;padding:10px;overflow:auto;border-radius:var(--rs);background:var(--bg);font:13px/1.55 var(--mono)}
+.st{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:600;white-space:nowrap}
+.st.ok{color:var(--ok)}.st.run{color:var(--run)}.st.bad{color:var(--bad)}.st.wait{color:var(--wait)}.st.idle{color:var(--mut)}
+.badge{padding:3px 9px;border:1px solid currentColor;border-radius:var(--rs)}
+
+.node{position:relative;display:flex;gap:10px;align-items:center;width:196px;min-height:68px;text-align:left;padding:10px;background:var(--card);border:var(--bw) solid var(--line);border-radius:var(--r);box-shadow:var(--sh);color:var(--fg)}
+.node b{display:block;font-weight:600;line-height:1.25}
+.node.trigger{border-top-left-radius:34px;border-bottom-left-radius:34px;padding-left:16px}
+.node.bad{border-color:var(--bad)}
+.node.run{border-color:var(--run)}
+.node.sel{outline:2px solid var(--ac);outline-offset:2px}
+.graph{position:relative;width:1130px;height:330px;margin:auto}
+.graph .node{position:absolute}
+.graph svg{position:absolute;inset:0}
+.graph path{fill:none;stroke:var(--mut);stroke-width:1.5}
+.graph path.live{stroke:var(--fg);stroke-width:2.5}
+.graph text{fill:var(--mut);font:12px var(--mono)}
+
+/* Components view */
+.kit{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px 36px;max-width:1240px;margin:0 auto;width:100%}
+.kit section{min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px;font-size:12px}
+.sw i{display:block;height:44px;margin-bottom:4px;border:1px solid var(--mut);border-radius:var(--rs)}
+.sw code{font-family:var(--mono);color:var(--mut)}
+.t1{font-size:26px;font-weight:650;line-height:1.2;margin:0 0 6px}
+@media(max-width:900px){
+ body{height:auto;min-height:100vh}
+ .body{display:block}
+ .side.l,.side.r{border:0;border-bottom:var(--bw) solid var(--line)}
+}
+</style>
+</head>
+<body>
+<div id="picker">
+  <label>Design system <select id="sys"></select></label>
+  <label>Mode <select id="mode"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label>View <select id="view"><option value="canvas">Canvas</option><option value="kit">Components</option></select></label>
+  <p id="about"></p>
+</div>
+<main id="app"></main>
+
+<script>
+const sans = 'system-ui,sans-serif', mono = 'ui-monospace,Menlo,Consolas,monospace';
+const dots = 'radial-gradient(var(--line) 1px,transparent 1px)';
+const lines = 'linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px)';
+
+// Color order: bg, panel, card, fg, mut, line, ac, on
+const keys = ['bg','panel','card','fg','mut','line','ac','on'];
+const names = {bg:'Background',panel:'Panel',card:'Card',fg:'Text',mut:'Muted text',line:'Border',ac:'Accent',on:'On accent'};
+const systems = {
+  workshop: {
+    title:'1. Workshop', fonts:'IBM Plex Sans + IBM Plex Mono',
+    about:'Warm charcoal with one rust accent. Matches the ironpipe name and is easy to recognize. The accent sits near the failed red, so status always needs an icon.',
+    font:`"IBM Plex Sans",${sans}`, mono:`"IBM Plex Mono",${mono}`, r:'8px', rs:'6px', bw:'1px', sh:'none', grid:dots,
+    dark:['#1c1917','#262220','#312c29','#f3eeea','#ada29a','#443d38','#e8703a','#1c1917'],
+    light:['#f1eeeb','#faf8f6','#ffffff','#26201c','#6b6059','#d6cec8','#b0450f','#ffffff']
+  },
+  graphite: {
+    title:'2. Graphite', fonts:'Inter + JetBrains Mono',
+    about:'Neutral greys with a black or white accent, close to stock shadcn/ui. The least work and status colors stand out most, but it has little personality.',
+    font:`Inter,${sans}`, mono:`"JetBrains Mono",${mono}`, r:'10px', rs:'8px', bw:'1px', sh:'0 1px 2px #0002', grid:dots,
+    dark:['#0c0c0d','#151517','#1e1e21','#f5f5f6','#a0a0a8','#323237','#f5f5f6','#151517'],
+    light:['#f5f5f6','#ffffff','#ffffff','#18181b','#66666e','#dcdce0','#18181b','#ffffff']
+  },
+  blueprint: {
+    title:'3. Blueprint', fonts:'JetBrains Mono throughout',
+    about:'Technical drawing style: navy, square corners, grid lines and monospace text. Precise and memorable, but dense and less inviting for beginners.',
+    font:`"JetBrains Mono",${mono}`, mono:`"JetBrains Mono",${mono}`, r:'0px', rs:'0px', bw:'1px', sh:'none', grid:lines,
+    dark:['#12263a','#17304a','#1d3b59','#eaf3fa','#a3bccf','#2b4a68','#7fd1e0','#12263a'],
+    light:['#edf3f8','#f8fbfd','#ffffff','#12304d','#4d6880','#c9d8e4','#0f5f8c','#ffffff']
+  },
+  soft: {
+    title:'4. Soft', fonts:'Nunito Sans + IBM Plex Mono',
+    about:'Large corners, gentle shadows and green. The friendliest for non-technical users, but it takes more space and feels less like a power tool.',
+    font:`"Nunito Sans",Nunito,${sans}`, mono:`"IBM Plex Mono",${mono}`, r:'18px', rs:'12px', bw:'1px', sh:'0 4px 14px #0000001f', grid:'none',
+    dark:['#17201b','#1e2923','#28352d','#edf4ef','#a5b5aa','#3a4a40','#8fd0a8','#17201b'],
+    light:['#eef3ee','#ffffff','#ffffff','#1f2a23','#5a6b60','#d5dfd7','#2b6b4a','#ffffff']
+  },
+  contrast: {
+    title:'5. Contrast', fonts:'Atkinson Hyperlegible + JetBrains Mono',
+    about:'Black, white and cobalt with thick borders. The most readable and accessible, but visually loud when a workflow has many nodes.',
+    font:`"Atkinson Hyperlegible",${sans}`, mono:`"JetBrains Mono",${mono}`, r:'4px', rs:'4px', bw:'2px', sh:'none', grid:'none',
+    dark:['#000000','#0b0b0b','#141414','#ffffff','#c4c4c4','#8a8a8a','#a9b9ff','#000000'],
+    light:['#ffffff','#ffffff','#ffffff','#000000','#444444','#1a1a1a','#1d3fd0','#ffffff']
+  }
+};
+const status = {
+  dark:{ok:'#7ccf98',run:'#7db4f5',bad:'#ff9a90',wait:'#e6c15c'},
+  light:{ok:'#1b7040',run:'#1d5fc4',bad:'#b92b2b',wait:'#7d5700'}
+};
+
+const labels = {ok:'✓ Success',run:'↻ Running',bad:'✕ Failed',wait:'◷ Waiting',idle:'○ Not run'};
+const nodes = {
+  chat:{ic:'CH',name:'Chat message',st:'ok',x:10,y:130,next:{ai:'1 item'},f:[['Channel','Web chat'],['Welcome message','Hi! How can I help?']]},
+  ai:{ic:'AI',name:'Classify message',st:'ok',x:240,y:130,next:{if:'1 item'},f:[['Model','llama3.2 (Ollama)'],['Prompt','Is this urgent?\n{{ $json.message }}',1]]},
+  if:{ic:'IF',name:'Is it urgent?',st:'ok',x:470,y:130,next:{http:'yes',js:'no'},f:[['Value','{{ $json.answer }}'],['Equals','yes']]},
+  http:{ic:'API',name:'Create ticket',st:'run',x:700,y:40,next:{out:''},f:[['Method','POST'],['URL','https://example.com/api/tickets']]},
+  js:{ic:'JS',name:'Format reply',st:'idle',x:700,y:220,next:{out:''},f:[['Script','return {\n  reply: "Thanks!"\n}',1]]},
+  out:{ic:'RE',name:'Send reply',st:'wait',x:930,y:130,next:{},f:[['Message','{{ $json.reply }}']]}
+};
+let sel = 'ai';
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const st = (s, badge='') => `<span class="st ${s} ${badge}">${labels[s]}</span>`;
+const list = a => a.map(([i,n]) => `<div class="item"><span class="ic">${i}</span>${n}</div>`).join('');
+
+function graph() {
+  let edges = '', cards = '';
+  for (const [id,n] of Object.entries(nodes)) {
+    for (const [to,text] of Object.entries(n.next)) {
+      const t = nodes[to], x = n.x+196, y = n.y+34, ty = t.y+34;
+      const live = n.st === 'ok' && t.st !== 'idle';
+      edges += `<path class="${live?'live':''}" d="M${x} ${y}C${x+20} ${y} ${t.x-20} ${ty} ${t.x} ${ty}"/>`;
+      if (text) edges += `<text x="${id==='if' ? t.x-26 : x+17}" y="${id==='if' ? (to==='http' ? ty-10 : ty+20) : y-44}" text-anchor="middle">${text}</text>`;
+    }
+    cards += `<button class="node ${id==='chat'?'trigger':''} ${n.st} ${id===sel?'sel':''}" data-n="${id}" aria-pressed="${id===sel}" style="left:${n.x}px;top:${n.y}px"><span class="ic">${n.ic}</span><span><b>${n.name}</b>${st(n.st)}</span></button>`;
+  }
+  return `<div class="graph"><svg width="1130" height="330" aria-hidden="true">${edges}</svg>${cards}</div>`;
+}
+
+const canvas = () => `
+  <header class="top"><strong>ironpipe</strong><span class="name">Support chatbot</span><button class="btn">Test run</button><button class="btn main">Publish</button></header>
+  <div class="body">
+    <aside class="pane side l"><h3>Triggers</h3>${list([['CH','Chat'],['WH','Webhook'],['CR','Schedule'],['FO','Form']])}<h3>Actions</h3>${list([['AI','LLM'],['JS','JavaScript'],['API','HTTP request'],['IF','Condition']])}</aside>
+    <section class="pane canvas">${graph()}</section>
+    <section class="pane runs"><h2>Recent runs</h2>
+      <div class="row" style="margin-bottom:6px"><span>23:38</span>${st('run')}<span class="mut">Step 4 of 5</span></div>
+      <div class="row" style="margin:0"><span>23:18</span>${st('bad')}<span class="mut">Create ticket returned 503</span></div></section>
+    <aside class="pane side r"><h2>${nodes[sel].name}</h2>${nodes[sel].f.map(([l,v,area]) => `<label>${l}${area ? `<textarea>${esc(v)}</textarea>` : `<input value="${esc(v)}">`}</label>`).join('')}
+      <h3>Example output</h3><pre>{
+  "message": "Site is down",
+  "answer": "yes"
+}</pre></aside>
+  </div>`;
+
+function kit(s, mode) {
+  const swatch = (name, hex) => `<div><i style="background:${hex}"></i>${name}<br><code>${hex}</code></div>`;
+  const node = (state, extra='', name='Create ticket') => `<div class="node ${state} ${extra}"><span class="ic">API</span><span><b>${name}</b>${st(state)}</span></div>`;
+  return `<div class="pane" style="padding:28px 24px"><div class="kit">
+    <section><h2>Colors</h2><div class="sw">${keys.map((k,i) => swatch(names[k], s[mode][i])).join('')}</div></section>
+    <section><h2>Status</h2><div class="sw">${Object.entries(status[mode]).map(([k,h]) => swatch(labels[k].slice(2), h)).join('')}</div>
+      <div class="row" style="margin-top:16px">${Object.keys(labels).map(k => st(k,'badge')).join('')}</div></section>
+    <section><h2>Type</h2><p class="t1">Support chatbot</p><p style="margin:0 0 6px">Replies to customers and opens urgent tickets.</p><p class="mut" style="margin:0 0 10px">Last run 2 minutes ago</p><pre>{{ $json.message }}</pre><p class="mut">${s.fonts}</p></section>
+    <section><h2>Buttons</h2><div class="row"><button class="btn main">Publish</button><button class="btn">Test run</button><button class="btn bad">Delete</button><button class="btn" disabled>Disabled</button></div>
+      <h3>Shape</h3><p class="mut" style="margin:0">Nodes ${s.r}, controls ${s.rs}, borders ${s.bw}</p></section>
+    <section><h2>Form controls</h2><label>Workflow name<input value="Support chatbot"></label><label>Model<select class="sel-in"><option>llama3.2 (Ollama)</option><option>Other model</option></select></label><label>Expression<input class="code" value="{{ $json.answer }}"></label><label class="check"><input type="checkbox" checked> Retry when this step fails</label></section>
+    <section><h2>Node states</h2><div class="row">${node('idle')}${node('idle','sel','Selected')}${node('run')}${node('ok')}${node('bad')}${node('wait')}${node('idle','trigger','Trigger')}</div></section>
+  </div></div>`;
+}
+
+function render() {
+  const s = systems[$('sys').value], mode = $('mode').value, css = document.body.style;
+  keys.forEach((k,i) => css.setProperty('--'+k, s[mode][i]));
+  for (const [k,v] of Object.entries(status[mode])) css.setProperty('--'+k, v);
+  for (const k of ['font','mono','r','rs','bw','sh','grid']) css.setProperty('--'+k, s[k]);
+  css.colorScheme = mode;
+  $('about').textContent = s.about;
+  $('app').innerHTML = $('view').value === 'kit' ? kit(s, mode) : canvas();
+}
+
+$('sys').innerHTML = Object.entries(systems).map(([k,s]) => `<option value="${k}">${s.title}</option>`).join('');
+function fromHash() {
+  const [s,m,v] = location.hash.slice(1).split('/');
+  $('sys').value = systems[s] ? s : 'workshop';
+  $('mode').value = m === 'light' ? 'light' : 'dark';
+  $('view').value = v === 'kit' ? 'kit' : 'canvas';
+  render();
+}
+$('picker').onchange = () => {
+  history.replaceState(null, '', '#' + ['sys','mode','view'].map(i => $(i).value).join('/'));
+  render();
+};
+$('app').onclick = e => {
+  const n = e.target.closest('[data-n]');
+  if (!n) return;
+  const pane = n.closest('.pane'), left = pane.scrollLeft, top = pane.scrollTop;
+  sel = n.dataset.n;
+  render();
+  const again = $('app').querySelector(`[data-n="${sel}"]`);
+  again.closest('.pane').scrollTo(left, top);
+  again.focus({preventScroll:true});
+};
+onhashchange = fromHash;
+fromHash();
+</script>
+</body>
+</html>

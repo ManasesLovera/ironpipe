@@ -1,0 +1,72 @@
+# ironpipe status
+
+Only the orchestrator edits this file. Status is `todo`, `doing`, `review`, `blocked`, or
+`done`.
+
+## Waves
+
+Tasks in one wave can run in parallel. A task may start as soon as its dependencies are done,
+without waiting for the rest of the earlier wave.
+
+| Wave | Tasks | Parallel tasks |
+| --- | --- | --- |
+| 1 | 01 | 1 |
+| 2 | 02, 10 | 2 |
+| 3 | 03, 04, 05, 06, 07, 08, 09, 17, 18, 19 | 10 |
+| 4 | 11, 12, 13 | 3 |
+| 5 | 14, 15, 16 | 3 |
+| 6 | 20, 21, 22, 23, 25, 26, 27, 28, 29 | 9 |
+| 7 | 24 | 1 |
+| 8 | 30, 34 | 2 |
+| 9 | 31, 32, 33 | 3 |
+| 10 | 35 | 1 |
+| 11 | 36 | 1 |
+
+## Tasks
+
+| ID | Task | Wave | Depends on | Branch | Status |
+| --- | --- | --- | --- | --- | --- |
+| [01](tasks/01-scaffold.md) | Scaffold the repository | 1 | None | `chore/01-scaffold` | todo |
+| [02](tasks/02-core-contracts.md) | Core types, traits, and test kit | 2 | 01 | `feat/02-core-contracts` | todo |
+| [10](tasks/10-web-foundation.md) | Web design system and app shell | 2 | 01 | `feat/10-web-foundation` | todo |
+| [03](tasks/03-script-engine.md) | QuickJS script engine | 3 | 02 | `feat/03-script-engine` | todo |
+| [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-store` | todo |
+| [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-engine` | todo |
+| [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-logic-nodes` | todo |
+| [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-script-node` | todo |
+| [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-node` | todo |
+| [09](tasks/09-ai-step.md) | AI client and AI step | 3 | 02 | `feat/09-ai-step` | todo |
+| [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-canvas` | todo |
+| [18](tasks/18-inspector.md) | Step inspector and data viewer | 3 | 10 | `feat/18-inspector` | todo |
+| [19](tasks/19-workflow-list.md) | Workflow list and version screens | 3 | 10 | `feat/19-workflow-list` | todo |
+| [11](tasks/11-durability.md) | Suspend, resume, recovery, and sub-workflows | 4 | 04, 05 | `feat/11-durability` | todo |
+| [12](tasks/12-cli-run.md) | Offline command line | 4 | 03, 04, 05, 06, 07, 08 | `feat/12-cli-run` | todo |
+| [13](tasks/13-server-base.md) | Server, authentication, and setup | 4 | 04, 05 | `feat/13-server-base` | todo |
+| [14](tasks/14-workflow-api.md) | Workflow and version API | 5 | 06, 13 | `feat/14-workflow-api` | todo |
+| [15](tasks/15-runs-api.md) | Runs API and live events | 5 | 08, 13 | `feat/15-runs-api` | todo |
+| [16](tasks/16-config-api.md) | Credentials, variables, and settings API | 5 | 08, 09, 13 | `feat/16-config-api` | todo |
+| [20](tasks/20-webhook-trigger.md) | Webhook trigger and Respond step | 6 | 14, 15 | `feat/20-webhook-trigger` | todo |
+| [21](tasks/21-scheduler.md) | Schedule trigger | 6 | 14 | `feat/21-scheduler` | todo |
+| [22](tasks/22-forms-chat.md) | Form and chat triggers | 6 | 09, 14, 15 | `feat/22-forms-chat` | todo |
+| [23](tasks/23-error-workflows.md) | Error workflows and Run workflow step | 6 | 11, 14 | `feat/23-error-workflows` | todo |
+| [25](tasks/25-telegram.md) | Telegram trigger and message step | 6 | 14, 16 | `feat/25-telegram` | todo |
+| [26](tasks/26-expression-editor.md) | Expression and code editors | 6 | 15, 18 | `feat/26-expression-editor` | todo |
+| [27](tasks/27-editor-integration.md) | Complete the editor | 6 | 14, 15, 17, 18 | `feat/27-editor-integration` | todo |
+| [28](tasks/28-runs-ui.md) | Run history and debugging | 6 | 15, 17, 18 | `feat/28-runs-ui` | todo |
+| [29](tasks/29-settings-ui.md) | Credentials, variables, and settings screens | 6 | 10, 16 | `feat/29-settings-ui` | todo |
+| [24](tasks/24-wait-approval.md) | Wait and Approval steps | 7 | 11, 13, 22 | `feat/24-wait-approval` | todo |
+| [30](tasks/30-e2e.md) | End-to-end tests | 8 | 12, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29 | `test/30-e2e` | todo |
+| [34](tasks/34-operations.md) | Backup, retention, and monitoring | 8 | 12, 13, 15, 24 | `feat/34-operations` | todo |
+| [31](tasks/31-security.md) | Security review and fixes | 9 | 30 | `feat/31-security` | todo |
+| [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `perf/32-performance` | todo |
+| [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `docs/33-examples-docs` | todo |
+| [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `build/35-packaging` | todo |
+| [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
+
+## Contract changes
+
+None yet.
+
+## Open problems
+
+None yet.
