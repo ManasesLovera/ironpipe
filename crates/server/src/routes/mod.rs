@@ -14,7 +14,7 @@ mod runs;
 mod schedules;
 mod setup;
 mod tools;
-mod workflows;
+pub(crate) mod workflows;
 
 use axum::Router;
 
