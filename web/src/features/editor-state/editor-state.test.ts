@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Workflow, WorkflowNode } from "@/lib/api/types";
 import { createData } from "@/mocks/data";
 
-import { createEditorStore, freshId, readSteps, rewriteReferences, validateWorkflow, type EditorStore } from ".";
+import { createEditorStore, freshId, NODE_WIDTH, nodeHeight, readSteps, rewriteReferences, validateWorkflow, type EditorStore } from ".";
 
 const { nodeTypes, workflows } = createData();
 const chatbot = () => structuredClone(workflows[0]!.draft);
@@ -182,6 +182,26 @@ describe("copy and paste", () => {
       ["a_2", "a_3"],
     ]);
     expect(rewriteReferences({ v: "$steps.a $steps.a_2" }, renames)).toEqual({ v: "$steps.a_2 $steps.a_3" });
+  });
+
+  it.each([
+    ["partly over", 40, 0],
+    ["exactly over", 0, 0],
+    ["just above", 0, -40],
+  ])("never pastes a step %s another", (_, x, y) => {
+    const editor = open({ ...chatbot(), nodes: [node("a")], edges: [] });
+    const tall = node("b", { rules: [{ name: "x" }, { name: "y" }, { name: "z" }] }, "logic.switch");
+    const clip = open({ ...chatbot(), nodes: [{ ...tall, position: { x, y } }], edges: [] }).copy(["b"]);
+    editor.paste(clip);
+    editor.paste(clip);
+    const [first, ...pasted] = editor.getState().workflow.nodes;
+    const boxes = [first!, ...pasted].map((n) => ({ ...n.position, bottom: n.position.y + nodeHeight(n) }));
+    for (const [i, box] of boxes.entries()) {
+      for (const other of boxes.slice(i + 1)) {
+        const apart = Math.abs(box.x - other.x) >= NODE_WIDTH || box.bottom <= other.y || other.bottom <= box.y;
+        expect(apart, JSON.stringify(boxes)).toBe(true);
+      }
+    }
   });
 
   it.each(["hello", '{"a":1}', "[1]", "null"])("ignores other clipboard text: %s", (text) => {

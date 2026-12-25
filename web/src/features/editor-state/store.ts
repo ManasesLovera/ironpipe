@@ -7,6 +7,8 @@ import {
   edgeId,
   edgeRef,
   GAP_X,
+  GRID,
+  nodeHeight,
   inputsOf,
   NODE_WIDTH,
   outputsOf,
@@ -14,7 +16,7 @@ import {
   type EdgeRef,
 } from "./graph";
 import { freshId, rewriteReferences } from "./ids";
-import { freePosition, snap, tidyPositions, type Position } from "./layout";
+import { covers, freePosition, snap, tidyPositions, type Position } from "./layout";
 import { validateWorkflow } from "./validate";
 
 export interface Selection {
@@ -273,17 +275,14 @@ export function createEditorStore(initial: Workflow, initialCatalog: readonly No
     const left = Math.min(...clip.nodes.map((n) => n.position.x));
     const top = Math.min(...clip.nodes.map((n) => n.position.y));
     const offset = at ? { x: at.x - left, y: at.y - top } : { x: 0, y: 0 };
-    const occupied = new Set(workflow.nodes.map((n) => `${n.position.x},${n.position.y}`));
-    const overlaps = () => clip.nodes.some((n) => occupied.has(`${n.position.x + offset.x},${n.position.y + offset.y}`));
-    while (overlaps()) {
-      offset.x += 40;
-      offset.y += 40;
-    }
+    // The steps move down together, keeping their shape, until none covers another.
+    const place = ({ position }: WorkflowNode) => snap({ x: position.x + offset.x, y: position.y + offset.y });
+    while (clip.nodes.some((n) => covers(workflow.nodes, place(n), nodeHeight(n)))) offset.y += GRID;
 
     const nodes = clip.nodes.map((node) => ({
       ...node,
       id: renames.get(node.id)!,
-      position: snap({ x: node.position.x + offset.x, y: node.position.y + offset.y }),
+      position: place(node),
       params: rewriteReferences(node.params, renames),
     }));
     let next: Workflow = { ...workflow, nodes: [...workflow.nodes, ...nodes] };

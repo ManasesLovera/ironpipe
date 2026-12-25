@@ -11,14 +11,16 @@ export const snap = ({ x, y }: Position): Position => ({
   y: Math.round(y / GRID) * GRID || 0,
 });
 
+/** Whether a card of this height at `at` would overlap one of the steps. */
+export const covers = (nodes: readonly WorkflowNode[], at: Position, height = 68) =>
+  nodes.some(
+    (n) => Math.abs(n.position.x - at.x) < NODE_WIDTH && at.y < n.position.y + nodeHeight(n) && n.position.y < at.y + height,
+  );
+
 /** The first spot at or below `wanted` that no step covers. */
 export function freePosition(workflow: Workflow, wanted: Position): Position {
   const at = snap(wanted);
-  const covered = () =>
-    workflow.nodes.some(
-      (n) => Math.abs(n.position.x - at.x) < NODE_WIDTH && at.y < n.position.y + nodeHeight(n) && n.position.y < at.y + 68,
-    );
-  while (covered()) at.y += GRID;
+  while (covers(workflow.nodes, at)) at.y += GRID;
   return at;
 }
 

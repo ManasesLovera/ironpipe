@@ -36,6 +36,7 @@ import type { StepStatus } from "@/lib/api/types";
 
 import { describeChanges } from "./announce";
 import { CanvasContext, type CanvasActions } from "./context";
+import { dropTarget } from "./drop";
 import { toFlowEdges, toFlowNodes, type RunStepView } from "./flow";
 import { stepIcon } from "./icons";
 import { PickDialog, type PickGroup } from "./PickDialog";
@@ -486,26 +487,27 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
     if (readOnly || isValid || !fromNode || !fromHandle) return;
     const forward = fromHandle.type === "source";
     const port = fromHandle.id ?? "main";
-    if (toNode) {
-      // Dropped on a step: use the port dropped on, else its first.
-      const { workflow, catalog } = editor.getState();
-      const other = workflow.nodes.find((n) => n.id === toNode.id)!;
-      const ports = forward ? inputsOf(other, catalog) : outputsOf(other);
-      const otherPort = end.toHandle?.id ?? ports[0] ?? "main";
-      link(
-        forward
-          ? { from: fromNode.id, output: port, to: toNode.id, input: otherPort }
-          : { from: toNode.id, output: otherPort, to: fromNode.id, input: port },
-      );
-      return;
-    }
     // A touch ends on the element it started on, so look under the finger.
     const point = "changedTouches" in event ? event.changedTouches[0]! : event;
-    if (to && document.elementFromPoint(point.clientX, point.clientY)?.closest(".react-flow__pane")) {
+    // React Flow only reports a step near one of its ports; the body counts too.
+    const under = toNode ? { node: toNode.id } : dropTarget(document.elementFromPoint(point.clientX, point.clientY));
+    if (under === "canvas") {
+      if (!to) return;
       const position = snap({ x: forward ? to.x : to.x - 200, y: to.y - 34 });
       openAdd(
         forward ? { position, from: { node: fromNode.id, output: port } } : { position, to: { node: fromNode.id, input: port } },
         fromNode.id,
+      );
+    } else if (under && (toNode || under.node !== fromNode.id)) {
+      // Use the port dropped on, else the step's first.
+      const { workflow, catalog } = editor.getState();
+      const other = workflow.nodes.find((n) => n.id === under.node)!;
+      const ports = forward ? inputsOf(other, catalog) : outputsOf(other);
+      const otherPort = end.toHandle?.id ?? ports[0] ?? "main";
+      link(
+        forward
+          ? { from: fromNode.id, output: port, to: other.id, input: otherPort }
+          : { from: other.id, output: otherPort, to: fromNode.id, input: port },
       );
     }
   }, [editor, link, openAdd, readOnly]);
@@ -700,7 +702,11 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
               <DropdownMenuItem
                 onSelect={() => {
                   const text = copyText(selection.nodes);
-                  if (text) navigator.clipboard.writeText(text).catch(() => refuse("Copying was blocked. Press Ctrl+C instead."));
+                  if (!text) return;
+                  const blocked = () => refuse("Copying was blocked. Press Ctrl+C instead.");
+                  // Browsers leave the clipboard out of plain HTTP pages, such as on a LAN.
+                  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(blocked);
+                  else blocked();
                 }}
               >
                 Copy

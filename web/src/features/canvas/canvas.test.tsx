@@ -233,6 +233,18 @@ describe("keyboard", () => {
     expect(ids(editor)).toContain("ticket_2");
   });
 
+  it("says how to copy when the page has no clipboard, as over plain HTTP", async () => {
+    const { user } = open();
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined as unknown as Clipboard);
+    focus("Create ticket");
+    await user.keyboard("{ContextMenu}");
+    const item = await screen.findByRole("menuitem", { name: "Copy" });
+    act(() => item.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(announced()).toBe("Copying was blocked. Press Ctrl+C instead."));
+    vi.restoreAllMocks();
+  });
+
   it("leaves other fields alone", async () => {
     const { editor, user, view } = open();
     act(() => editor.select(["ticket"]));
