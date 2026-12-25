@@ -1,0 +1,80 @@
+---
+source: crates/nodes/src/logic/if_.rs
+expression: node.descriptor()
+---
+{
+  "type": "logic.if",
+  "version": 1,
+  "name": "If",
+  "description": "Sends each item to true or false based on conditions or an expression.",
+  "group": "logic",
+  "icon": "git-branch",
+  "inputs": [
+    "main"
+  ],
+  "params": [
+    {
+      "key": "mode",
+      "label": "Match using",
+      "help": null,
+      "kind": {
+        "type": "select",
+        "value": [
+          {
+            "value": "conditions",
+            "label": "Conditions"
+          },
+          {
+            "value": "expression",
+            "label": "Expression"
+          }
+        ]
+      },
+      "required": true,
+      "default": "conditions",
+      "expressions": false,
+      "once": false,
+      "show_when": null
+    },
+    {
+      "key": "conditions",
+      "label": "Conditions",
+      "help": null,
+      "kind": {
+        "type": "conditions"
+      },
+      "required": true,
+      "default": {
+        "conditions": [],
+        "match": "all"
+      },
+      "expressions": true,
+      "once": false,
+      "show_when": {
+        "key": "mode",
+        "equals": [
+          "conditions"
+        ]
+      }
+    },
+    {
+      "key": "expression",
+      "label": "Expression",
+      "help": "An expression that returns true or false, such as {{ $json.urgent }}.",
+      "kind": {
+        "type": "text"
+      },
+      "required": true,
+      "default": null,
+      "expressions": true,
+      "once": false,
+      "show_when": {
+        "key": "mode",
+        "equals": [
+          "expression"
+        ]
+      }
+    }
+  ],
+  "safe_to_repeat": true
+}

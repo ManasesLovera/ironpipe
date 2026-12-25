@@ -1,0 +1,160 @@
+---
+source: crates/nodes/src/logic/set.rs
+expression: node.descriptor()
+---
+{
+  "type": "logic.set",
+  "version": 1,
+  "name": "Set",
+  "description": "Adds, replaces, removes, or keeps listed fields on each item.",
+  "group": "logic",
+  "icon": "pen-line",
+  "inputs": [
+    "main"
+  ],
+  "params": [
+    {
+      "key": "mode",
+      "label": "Mode",
+      "help": null,
+      "kind": {
+        "type": "select",
+        "value": [
+          {
+            "value": "add_replace",
+            "label": "Add or replace fields"
+          },
+          {
+            "value": "remove",
+            "label": "Remove fields"
+          },
+          {
+            "value": "keep_only",
+            "label": "Keep only listed fields"
+          }
+        ]
+      },
+      "required": true,
+      "default": "add_replace",
+      "expressions": false,
+      "once": false,
+      "show_when": null
+    },
+    {
+      "key": "fields",
+      "label": "Fields",
+      "help": null,
+      "kind": {
+        "type": "list",
+        "value": [
+          {
+            "key": "path",
+            "label": "Field path",
+            "help": "Dot path such as user.name.",
+            "kind": {
+              "type": "text"
+            },
+            "required": true,
+            "default": null,
+            "expressions": false,
+            "once": false,
+            "show_when": null
+          },
+          {
+            "key": "type",
+            "label": "Type",
+            "help": null,
+            "kind": {
+              "type": "select",
+              "value": [
+                {
+                  "value": "string",
+                  "label": "Text"
+                },
+                {
+                  "value": "number",
+                  "label": "Number"
+                },
+                {
+                  "value": "boolean",
+                  "label": "Boolean"
+                },
+                {
+                  "value": "json",
+                  "label": "JSON"
+                },
+                {
+                  "value": "null",
+                  "label": "Null"
+                }
+              ]
+            },
+            "required": true,
+            "default": "string",
+            "expressions": false,
+            "once": false,
+            "show_when": null
+          },
+          {
+            "key": "value",
+            "label": "Value",
+            "help": null,
+            "kind": {
+              "type": "text"
+            },
+            "required": false,
+            "default": "",
+            "expressions": true,
+            "once": false,
+            "show_when": null
+          }
+        ]
+      },
+      "required": false,
+      "default": [],
+      "expressions": false,
+      "once": false,
+      "show_when": {
+        "key": "mode",
+        "equals": [
+          "add_replace"
+        ]
+      }
+    },
+    {
+      "key": "paths",
+      "label": "Field paths",
+      "help": null,
+      "kind": {
+        "type": "list",
+        "value": [
+          {
+            "key": "path",
+            "label": "Field path",
+            "help": "Dot path such as user.secret.",
+            "kind": {
+              "type": "text"
+            },
+            "required": true,
+            "default": null,
+            "expressions": false,
+            "once": false,
+            "show_when": null
+          }
+        ]
+      },
+      "required": false,
+      "default": [],
+      "expressions": false,
+      "once": false,
+      "show_when": {
+        "key": "mode",
+        "equals": [
+          "remove",
+          "keep_only"
+        ]
+      }
+    }
+  ],
+  "safe_to_repeat": true
+}
