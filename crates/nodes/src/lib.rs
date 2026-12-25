@@ -22,6 +22,8 @@ mod action {
 
 use ironpipe_core::NodeRegistry;
 
+pub use action::http::{CurlImportError, build_client, import_curl};
+
 /// Adds every built-in step to the registry.
 pub fn register(registry: &mut NodeRegistry) {
     triggers::register(registry);
