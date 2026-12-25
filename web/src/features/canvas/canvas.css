@@ -1,0 +1,46 @@
+/* Above Tailwind's reset and below its utilities. */
+@import "@xyflow/react/dist/base.css" layer(components);
+
+@layer components {
+  .ip-canvas .react-flow {
+    --xy-background-color: var(--background);
+    --xy-background-pattern-color: var(--border);
+    --xy-edge-stroke: var(--edge);
+    --xy-connectionline-stroke: var(--edge);
+    --xy-attribution-background-color: transparent;
+    --xy-minimap-background-color: var(--card);
+    --xy-minimap-mask-background-color: color-mix(in srgb, var(--background) 70%, transparent);
+    --xy-minimap-node-background-color: var(--edge);
+    --xy-selection-background-color: color-mix(in srgb, var(--ring) 8%, transparent);
+    --xy-selection-border: 1px dashed var(--ring);
+  }
+  .ip-canvas .react-flow__attribution a {
+    color: var(--muted-foreground);
+  }
+  /* The card draws focus and selection itself. */
+  .ip-canvas .react-flow__node:focus-visible {
+    outline: none;
+  }
+  .ip-canvas .react-flow__node:focus-visible > [data-card] {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .ip-canvas .react-flow__handle {
+    width: 10px;
+    height: 10px;
+    min-width: 10px;
+    min-height: 10px;
+    background: var(--card);
+    border: 1.5px solid var(--edge);
+  }
+  /* Looks 10px wide, accepts clicks within 24px. */
+  .ip-canvas .react-flow__handle::after {
+    content: "";
+    position: absolute;
+    inset: -8.5px;
+    border-radius: 999px;
+  }
+  .ip-canvas .react-flow__handle.connectingto.valid {
+    background: var(--ring);
+  }
+}
