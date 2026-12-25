@@ -25,3 +25,7 @@ ironpipe-core = { workspace = true, features = ["testkit"] }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "script_bench"
+harness = false
