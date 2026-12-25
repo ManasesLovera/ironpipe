@@ -46,6 +46,8 @@ jobs:
         with:
           workspaces: fuzz
       - run: cargo +nightly install cargo-fuzz --locked
+      - name: Build fuzz targets
+        run: cargo +nightly fuzz build
       - name: Fuzz each parser for a fixed time
         run: |
           set -euo pipefail

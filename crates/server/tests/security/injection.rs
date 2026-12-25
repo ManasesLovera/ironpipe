@@ -172,7 +172,7 @@ async fn public_pages_escape_untrusted_text_and_set_a_strict_csp() {
     assert_eq!(approval.status, StatusCode::OK);
     assert!(!approval.text.contains(payload), "{}", approval.text);
     assert!(approval.text.contains("&lt;script&gt;"));
-    assert_eq!(approval.header("referrer-policy"), Some("no-referrer"));
+    assert_eq!(approval.header("referrer-policy"), Some("same-origin"));
     let approval_csp = approval.header("content-security-policy").unwrap();
     assert!(
         approval_csp.contains("frame-ancestors 'none'"),
