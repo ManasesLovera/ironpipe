@@ -34,7 +34,7 @@ without waiting for the rest of the earlier wave.
 | [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-workflow-execution-engine` | done |
 | [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-logic-nodes` | todo |
 | [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-javascript-step` | done |
-| [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-node` | todo |
+| [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-request-step` | done |
 | [09](tasks/09-ai-step.md) | AI client and AI step | 3 | 02 | `feat/09-ai-step` | todo |
 | [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-canvas` | todo |
 | [18](tasks/18-inspector.md) | Step inspector and data viewer | 3 | 10 | `feat/18-inspector` | todo |
