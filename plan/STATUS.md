@@ -32,7 +32,7 @@ without waiting for the rest of the earlier wave.
 | [03](tasks/03-script-engine.md) | QuickJS script engine | 3 | 02 | `feat/03-quickjs-script-engine` | done |
 | [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-store` | todo |
 | [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-workflow-execution-engine` | done |
-| [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-logic-nodes` | todo |
+| [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-trigger-and-logic-steps` | done |
 | [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-javascript-step` | done |
 | [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-request-step` | done |
 | [09](tasks/09-ai-step.md) | AI client and AI step | 3 | 02 | `feat/09-ai-client-and-ai-step` | done |
