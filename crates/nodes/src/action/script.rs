@@ -14,6 +14,7 @@ const MODE_EACH: &str = "each";
 /// It runs once for all input items and returns a new array, so users have a working
 /// starting point that shows the item shape.
 const DEFAULT_CODE: &str = r#"// Runs once for all items. Return an object or an array of objects.
+// In the mode "Once for each item", use $json and return one object.
 return $items.map((item) => ({
   ...item,
   processed: true,
@@ -514,6 +515,7 @@ mod tests {
                     message: "boom".into(),
                     line: Some(3),
                     column: Some(7),
+                    logs: vec![log("before")],
                 }),
             );
             let ctx = context(
@@ -533,6 +535,7 @@ mod tests {
             let details = error.details.as_ref().unwrap();
             assert_eq!(details["line"], 3, "mode {mode}");
             assert_eq!(details["column"], 7, "mode {mode}");
+            assert_eq!(ctx.logs(), vec![log("before")], "mode {mode}");
         }
     }
 
@@ -547,6 +550,7 @@ mod tests {
                 message: "unexpected token".into(),
                 line: Some(2),
                 column: None,
+                logs: Vec::new(),
             }),
         );
         let ctx = context(
