@@ -1,660 +1,422 @@
 //! The `logic.set` step.
 
+use std::sync::LazyLock;
+
 use ironpipe_core::{
     Item, JsonMap, MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome,
     NodeRegistry, ParamField, ParamIssue, ParamKind, PortMap, SelectOption, async_trait,
 };
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
-const FORBIDDEN_SEGMENTS: &[&str] = &["__proto__", "constructor", "prototype"];
-const MAX_PATH_LEN: usize = 512;
+use crate::conditions::{parse_dot_path, validate_dot_path, value_type_name};
 
-struct SetNode {
-    descriptor: NodeDescriptor,
-}
+static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
+    node_type: "logic.set",
+    version: 1,
+    name: "Set",
+    description: "Adds, replaces, removes, or keeps only selected fields.",
+    group: NodeGroup::Logic,
+    icon: "sliders-horizontal",
+    inputs: vec![MAIN_PORT],
+    params: vec![
+        ParamField::new(
+            "mode",
+            "Mode",
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "set",
+                    label: "Add or replace fields",
+                },
+                SelectOption {
+                    value: "remove",
+                    label: "Remove fields",
+                },
+                SelectOption {
+                    value: "keep",
+                    label: "Keep only fields",
+                },
+            ]),
+        )
+        .default_value("set"),
+        ParamField::new(
+            "fields",
+            "Fields",
+            ParamKind::List(vec![
+                ParamField::new("path", "Field path", ParamKind::Text)
+                    .required()
+                    .expressions()
+                    .help("Dot path such as user.name. Prototype keys are blocked."),
+                ParamField::new("value", "Value", ParamKind::Json)
+                    .required()
+                    .expressions(),
+            ]),
+        )
+        .default_value(json!([]))
+        .show_when("mode", vec![json!("set")]),
+        ParamField::new(
+            "paths",
+            "Field paths",
+            ParamKind::List(vec![
+                ParamField::new("path", "Field path", ParamKind::Text)
+                    .required()
+                    .expressions()
+                    .help("Dot path such as user.password. Prototype keys are blocked."),
+            ]),
+        )
+        .default_value(json!([]))
+        .show_when("mode", vec![json!("remove"), json!("keep")]),
+    ],
+    safe_to_repeat: true,
+});
 
-fn field_fields() -> Vec<ParamField> {
-    vec![
-        ParamField::new("path", "Field path", ParamKind::Text)
-            .required()
-            .help(
-                "The field path on each item, such as name or customer.email. Add, \
-                 replace, and remove use this path; keep copies what it finds there.",
-            ),
-        ParamField::new("value", "Value", ParamKind::Json)
-            .expressions()
-            .help(
-                "The value to set. It can be any JSON value, and expressions keep their \
-                 type. Not used by remove or keep.",
-            ),
-    ]
-}
-
-impl SetNode {
-    fn new() -> Self {
-        Self {
-            descriptor: NodeDescriptor {
-                node_type: "logic.set",
-                version: 1,
-                name: "Set",
-                description: "Add, replace, remove, or keep only listed fields on each item.",
-                group: NodeGroup::Logic,
-                icon: "pencil",
-                inputs: vec![MAIN_PORT],
-                params: vec![
-                    ParamField::new(
-                        "mode",
-                        "Operation",
-                        ParamKind::Select(vec![
-                            SelectOption {
-                                value: "add",
-                                label: "Add or update fields",
-                            },
-                            SelectOption {
-                                value: "replace",
-                                label: "Replace the item with these fields",
-                            },
-                            SelectOption {
-                                value: "remove",
-                                label: "Remove fields",
-                            },
-                            SelectOption {
-                                value: "keep",
-                                label: "Keep only these fields",
-                            },
-                        ]),
-                    )
-                    .default_value("add")
-                    .help(
-                        "Add or update keeps other fields. Replace builds a new item from \
-                         the listed fields. Remove deletes the listed paths. Keep only \
-                         copies the listed paths and drops the rest.",
-                    ),
-                    ParamField::new("fields", "Fields", ParamKind::List(field_fields()))
-                        .required()
-                        .help(
-                            "List each field path. Nested paths use dots, such as \
-                             order.customer.name.",
-                        ),
-                ],
-                safe_to_repeat: true,
-            },
-        }
-    }
-}
-
-/// Splits and checks a dot path. Forbidden segments protect scripts from prototype
-/// changes when the data reaches JavaScript.
-pub(crate) fn parse_path(path: &str) -> Result<Vec<String>, String> {
-    if path.is_empty() {
-        return Err("Enter a field path, such as name or user.email.".into());
-    }
-    if path != path.trim() {
-        return Err("Remove the spaces at the start or end of the field path.".into());
-    }
-    if path.len() > MAX_PATH_LEN {
-        return Err(format!(
-            "The field path is too long. Keep it under {MAX_PATH_LEN} characters."
-        ));
-    }
-    let mut segments = Vec::new();
-    for segment in path.split('.') {
-        if segment.is_empty() {
-            return Err("Use dot paths with a field name between dots, such as user.email.".into());
-        }
-        if FORBIDDEN_SEGMENTS.contains(&segment) {
-            return Err(format!(
-                "The field path uses \"{segment}\", which is not allowed. Choose another \
-                 field name."
-            ));
-        }
-        if segment.chars().any(char::is_control) {
-            return Err(
-                "The field path contains control characters. Use plain field names.".into(),
-            );
-        }
-        segments.push(segment.to_owned());
-    }
-    Ok(segments)
-}
-
-pub(crate) fn get_path<'a>(map: &'a JsonMap, segments: &[String]) -> Option<&'a Value> {
-    let (last, parents) = segments.split_last()?;
-    let mut current = map;
-    for segment in parents {
-        match current.get(segment) {
-            Some(Value::Object(next)) => current = next,
-            _ => return None,
-        }
-    }
-    current.get(last)
-}
-
-fn set_path(
-    target: &mut JsonMap,
-    segments: &[String],
-    value: Value,
-    original: &str,
-) -> Result<(), NodeError> {
-    let Some((last, parents)) = segments.split_last() else {
-        return Err(NodeError::new(
-            "invalid_path",
-            "Enter a field path, such as name or user.email.",
-        ));
-    };
-    let mut current = target;
-    for (index, segment) in parents.iter().enumerate() {
-        let prefix = segments[..=index].join(".");
-        let entry = current
-            .entry(segment.clone())
-            .or_insert_with(|| Value::Object(JsonMap::new()));
-        match entry {
-            Value::Object(next) => current = next,
-            other => {
-                return Err(NodeError::new(
-                    "invalid_path",
-                    format!(
-                        "Cannot set {original} because {prefix} is {}. Change the path or \
-                         replace {prefix} with an object first.",
-                        value_kind(other)
-                    ),
-                ));
-            }
-        }
-    }
-    current.insert(last.clone(), value);
-    Ok(())
-}
-
-fn remove_path(map: &mut JsonMap, segments: &[String]) -> bool {
-    let Some((last, parents)) = segments.split_last() else {
-        return false;
-    };
-    let mut current = map;
-    for segment in parents {
-        match current.get_mut(segment) {
-            Some(Value::Object(next)) => current = next,
-            _ => return false,
-        }
-    }
-    current.remove(last).is_some()
-}
-
-fn value_kind(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "a boolean",
-        Value::Number(_) => "a number",
-        Value::String(_) => "text",
-        Value::Array(_) => "a list",
-        Value::Object(_) => "an object",
-    }
-}
-
-fn parse_mode(params: &Value) -> Result<&'static str, NodeError> {
-    match params.get("mode") {
-        None | Some(Value::Null) => Ok("add"),
-        Some(Value::String(mode)) if mode == "add" => Ok("add"),
-        Some(Value::String(mode)) if mode == "replace" => Ok("replace"),
-        Some(Value::String(mode)) if mode == "remove" => Ok("remove"),
-        Some(Value::String(mode)) if mode == "keep" => Ok("keep"),
-        Some(_) => Err(NodeError::new(
-            "invalid_params",
-            "Operation must be add, replace, remove, or keep. Choose one in the step \
-             settings.",
-        )),
-    }
-}
-
-struct FieldEntry {
-    path: String,
-    segments: Vec<String>,
-    value: Option<Value>,
-}
-
-fn parse_entries(params: &Value, mode: &str) -> Result<Vec<FieldEntry>, NodeError> {
-    let Some(fields) = params.get("fields").and_then(Value::as_array) else {
-        return Err(NodeError::new(
-            "invalid_params",
-            "Fields must be a list. Add at least one field in the step settings.",
-        ));
-    };
-    if fields.is_empty() {
-        return Err(NodeError::new("invalid_params", "Add at least one field."));
-    }
-    let mut entries = Vec::with_capacity(fields.len());
-    for (index, field) in fields.iter().enumerate() {
-        let Some(object) = field.as_object() else {
-            return Err(NodeError::new(
-                "invalid_params",
-                format!(
-                    "Field {} must be an object with a path and value. Fix it in the step \
-                     settings.",
-                    index + 1
-                ),
-            ));
-        };
-        let raw_path = match object.get("path") {
-            Some(Value::String(path)) => path.as_str(),
-            _ => {
-                return Err(NodeError::new(
-                    "invalid_params",
-                    format!("Field {} has no path. Enter a field path.", index + 1),
-                ));
-            }
-        };
-        let segments = parse_path(raw_path).map_err(|message| {
-            NodeError::new("invalid_path", format!("Field {}: {message}", index + 1))
-        })?;
-        let has_value = object.contains_key("value");
-        if matches!(mode, "add" | "replace") && !has_value {
-            return Err(NodeError::new(
-                "invalid_params",
-                format!("Enter a value for {raw_path}."),
-            ));
-        }
-        entries.push(FieldEntry {
-            path: raw_path.to_owned(),
-            segments,
-            value: object.get("value").cloned(),
-        });
-    }
-    Ok(entries)
-}
-
-fn transform(source: &JsonMap, mode: &str, entries: &[FieldEntry]) -> Result<JsonMap, NodeError> {
-    match mode {
-        "add" => {
-            let mut json = source.clone();
-            for entry in entries {
-                let value = entry.value.clone().unwrap_or(Value::Null);
-                set_path(&mut json, &entry.segments, value, &entry.path)?;
-            }
-            Ok(json)
-        }
-        "replace" => {
-            let mut json = JsonMap::new();
-            for entry in entries {
-                let value = entry.value.clone().unwrap_or(Value::Null);
-                set_path(&mut json, &entry.segments, value, &entry.path)?;
-            }
-            Ok(json)
-        }
-        "remove" => {
-            let mut json = source.clone();
-            for entry in entries {
-                remove_path(&mut json, &entry.segments);
-            }
-            Ok(json)
-        }
-        "keep" => {
-            let mut json = JsonMap::new();
-            for entry in entries {
-                if let Some(value) = get_path(source, &entry.segments) {
-                    set_path(&mut json, &entry.segments, value.clone(), &entry.path)?;
-                }
-            }
-            Ok(json)
-        }
-        other => Err(NodeError::new(
-            "invalid_params",
-            format!("Unknown Set operation {other:?}. Choose add, replace, remove, or keep."),
-        )),
-    }
-}
+struct SetNode;
 
 #[async_trait]
 impl Node for SetNode {
     fn descriptor(&self) -> &NodeDescriptor {
-        &self.descriptor
+        &DESCRIPTOR
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
         let mut issues = Vec::new();
-        let Some(object) = params.as_object() else {
-            return issues;
-        };
-        let mode = match object.get("mode") {
-            None | Some(Value::Null) => "add",
-            Some(Value::String(mode))
-                if matches!(mode.as_str(), "add" | "replace" | "remove" | "keep") =>
-            {
-                mode.as_str()
-            }
-            Some(_) => {
-                issues.push(ParamIssue::new(
-                    "mode",
-                    "Choose add, replace, remove, or keep.",
-                ));
-                return issues;
-            }
-        };
-        match object.get("fields") {
-            None | Some(Value::Null) => {}
-            Some(Value::Array(fields)) => {
-                let mut seen: Vec<String> = Vec::new();
-                for (i, field) in fields.iter().enumerate() {
-                    let Some(entry) = field.as_object() else {
-                        // The core validator reports non-object list entries.
-                        continue;
-                    };
-                    let prefix = format!("fields[{i}]");
-                    match entry.get("path") {
-                        None | Some(Value::Null) => {}
-                        Some(Value::String(raw)) => {
-                            let trimmed = raw.trim();
-                            if trimmed.is_empty() {
-                                // The core validator reports blank required fields.
-                                continue;
-                            }
-                            if let Err(message) = parse_path(raw) {
-                                issues.push(ParamIssue::new(format!("{prefix}.path"), message));
-                                continue;
-                            }
-                            if seen.iter().any(|path| path == raw) {
-                                issues.push(ParamIssue::new(
-                                    format!("{prefix}.path"),
-                                    format!(
-                                        "The field path {raw:?} appears twice. Remove one \
-                                         of them."
-                                    ),
-                                ));
-                            } else {
-                                seen.push(raw.clone());
-                            }
-                            if matches!(mode, "add" | "replace") && !entry.contains_key("value") {
-                                issues.push(ParamIssue::new(
-                                    format!("{prefix}.value"),
-                                    format!("Enter a value for {raw}."),
-                                ));
-                            }
-                        }
-                        Some(_) => issues.push(ParamIssue::new(
-                            format!("{prefix}.path"),
-                            "The field path must be text, such as user.name.",
-                        )),
-                    }
+        let mode = params.get("mode").and_then(Value::as_str).unwrap_or("set");
+        if !matches!(mode, "set" | "remove" | "keep") {
+            issues.push(ParamIssue::new(
+                "mode",
+                format!("Invalid mode {mode:?}. Choose \"set\", \"remove\", or \"keep\"."),
+            ));
+        }
+        let list_key = if mode == "set" { "fields" } else { "paths" };
+        if let Some(entries) = params.get(list_key).and_then(Value::as_array) {
+            for (i, entry) in entries.iter().enumerate() {
+                if let Some(path) = entry.get("path").and_then(Value::as_str)
+                    && !path.contains("{{")
+                    && let Some(issue) = validate_dot_path(path, format!("{list_key}[{i}].path"))
+                {
+                    issues.push(issue);
                 }
             }
-            Some(Value::String(text)) if text.trim().is_empty() => {
-                // The core validator reports blank required fields.
-            }
-            Some(_) => issues.push(ParamIssue::new("fields", "Fields must be a list.")),
         }
         issues
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
-        vec![MAIN_PORT.into()]
+        vec![MAIN_PORT.to_owned()]
     }
 
     async fn execute(
         &self,
         ctx: &dyn NodeContext,
-        input: PortMap,
+        mut input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        let mut items = Vec::new();
-        for (index, item) in input.into_values().flatten().enumerate() {
-            let params = ctx.params(index).await?;
-            let mode = parse_mode(&params)?;
-            let entries = parse_entries(&params, mode)?;
-            let json = transform(&item.json, mode, &entries)?;
-            items.push(Item::new(json));
+        let items = input.remove(MAIN_PORT).unwrap_or_default();
+        let mut out = Vec::with_capacity(items.len());
+
+        for (index, item) in items.into_iter().enumerate() {
+            let resolved = ctx.params(index).await?;
+            let params = resolved.as_object().ok_or_else(|| {
+                NodeError::new(
+                    "invalid_params",
+                    format!(
+                        "Set parameters must be an object, got {}.",
+                        value_type_name(&resolved)
+                    ),
+                )
+            })?;
+            let mode = params.get("mode").and_then(Value::as_str).unwrap_or("set");
+            let next = match mode {
+                "set" => apply_set(item.json, params, index)?,
+                "remove" => apply_remove(item.json, params, index)?,
+                "keep" => apply_keep(&item.json, params, index)?,
+                other => {
+                    return Err(NodeError::new(
+                        "invalid_params",
+                        format!(
+                            "Unknown Set mode {other:?}. Use \"set\", \"remove\", or \"keep\"."
+                        ),
+                    ));
+                }
+            };
+            out.push(Item::new(next));
         }
-        let mut output = PortMap::new();
-        output.insert(MAIN_PORT.into(), items);
-        Ok(NodeOutcome::Output(output))
+
+        Ok(NodeOutcome::Output(PortMap::from([(
+            MAIN_PORT.to_owned(),
+            out,
+        )])))
     }
+}
+
+fn apply_set(
+    mut json: JsonMap,
+    params: &Map<String, Value>,
+    item_index: usize,
+) -> Result<JsonMap, NodeError> {
+    let entries = match params.get("fields") {
+        Some(Value::Array(list)) => list.as_slice(),
+        Some(other) => {
+            return Err(NodeError::new(
+                "invalid_params",
+                format!(
+                    "Item {item_index}: fields must be an array, got {}.",
+                    value_type_name(other)
+                ),
+            ));
+        }
+        None => &[],
+    };
+    for (i, entry) in entries.iter().enumerate() {
+        let obj = entry.as_object().ok_or_else(|| {
+            NodeError::new(
+                "invalid_params",
+                format!(
+                    "Item {item_index}, fields[{i}]: expected an object, got {}.",
+                    value_type_name(entry)
+                ),
+            )
+        })?;
+        let path_str = obj.get("path").and_then(Value::as_str).ok_or_else(|| {
+            NodeError::new(
+                "invalid_params",
+                format!("Item {item_index}, fields[{i}].path must be a string."),
+            )
+        })?;
+        let segments = parse_dot_path(path_str)?;
+        let value = obj.get("value").cloned().unwrap_or(Value::Null);
+        set_at_path(&mut json, &segments, value, path_str)?;
+    }
+    Ok(json)
+}
+
+fn apply_remove(
+    mut json: JsonMap,
+    params: &Map<String, Value>,
+    item_index: usize,
+) -> Result<JsonMap, NodeError> {
+    for path_str in extract_paths(params, item_index)? {
+        let segments = parse_dot_path(path_str)?;
+        remove_at_path(&mut json, &segments);
+    }
+    Ok(json)
+}
+
+fn apply_keep(
+    json: &JsonMap,
+    params: &Map<String, Value>,
+    item_index: usize,
+) -> Result<JsonMap, NodeError> {
+    let mut kept = JsonMap::new();
+    for path_str in extract_paths(params, item_index)? {
+        let segments = parse_dot_path(path_str)?;
+        if let Some(value) = get_at_path(json, &segments) {
+            set_at_path(&mut kept, &segments, value.clone(), path_str)?;
+        }
+    }
+    Ok(kept)
+}
+
+fn extract_paths(params: &Map<String, Value>, item_index: usize) -> Result<Vec<&str>, NodeError> {
+    let entries = match params.get("paths") {
+        Some(Value::Array(list)) => list.as_slice(),
+        Some(other) => {
+            return Err(NodeError::new(
+                "invalid_params",
+                format!(
+                    "Item {item_index}: paths must be an array, got {}.",
+                    value_type_name(other)
+                ),
+            ));
+        }
+        None => &[],
+    };
+    let mut paths = Vec::with_capacity(entries.len());
+    for (i, entry) in entries.iter().enumerate() {
+        let path_str = entry
+            .as_object()
+            .and_then(|o| o.get("path"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                NodeError::new(
+                    "invalid_params",
+                    format!("Item {item_index}, paths[{i}].path must be a string."),
+                )
+            })?;
+        paths.push(path_str);
+    }
+    Ok(paths)
+}
+
+fn get_at_path<'a>(root: &'a JsonMap, segments: &[&str]) -> Option<&'a Value> {
+    let (first, rest) = segments.split_first()?;
+    let mut current = root.get(*first)?;
+    for segment in rest {
+        current = current.as_object()?.get(*segment)?;
+    }
+    Some(current)
+}
+
+fn set_at_path(
+    root: &mut JsonMap,
+    segments: &[&str],
+    value: Value,
+    full_path: &str,
+) -> Result<(), NodeError> {
+    let Some((last, parents)) = segments.split_last() else {
+        return Ok(());
+    };
+    let mut current = root;
+    for segment in parents {
+        let entry = current
+            .entry((*segment).to_owned())
+            .or_insert_with(|| Value::Object(JsonMap::new()));
+        current = entry.as_object_mut().ok_or_else(|| {
+            NodeError::new(
+                "path_conflict",
+                format!(
+                    "Cannot set {full_path:?} because {segment:?} is not an object. \
+                     Remove or replace that field first."
+                ),
+            )
+        })?;
+    }
+    current.insert((*last).to_owned(), value);
+    Ok(())
+}
+
+fn remove_at_path(root: &mut JsonMap, segments: &[&str]) {
+    let Some((last, parents)) = segments.split_last() else {
+        return;
+    };
+    let mut current = root;
+    for segment in parents {
+        let Some(next) = current.get_mut(*segment).and_then(Value::as_object_mut) else {
+            return;
+        };
+        current = next;
+    }
+    current.remove(*last);
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(SetNode::new());
+    registry.register(SetNode);
 }
 
 #[cfg(test)]
 mod tests {
-    use ironpipe_core::{Item, NodeSpec, testkit::FakeContext};
-    use serde_json::{Value, json};
+    use ironpipe_core::{NodeSpec, testkit::FakeContext};
+    use serde_json::json;
 
     use super::*;
 
-    fn node() -> SetNode {
-        SetNode::new()
-    }
-
-    fn spec(params: Value) -> NodeSpec {
-        NodeSpec::new("shape", "logic.set").with_params(params)
-    }
-
     fn item(value: Value) -> Item {
-        match value {
-            Value::Object(map) => Item::new(map),
-            _ => panic!("item must be an object"),
-        }
+        Item::new(value.as_object().unwrap().clone())
     }
 
-    async fn run(node: &SetNode, params: Value, items: Vec<Item>) -> Result<Vec<Item>, NodeError> {
-        let ctx = FakeContext::builder(spec(params))
-            .descriptor(node.descriptor())
+    async fn run(params: Value, items: Vec<Item>) -> Result<PortMap, NodeError> {
+        let spec = NodeSpec::new("s", "logic.set").with_params(params);
+        let ctx = FakeContext::builder(spec)
+            .descriptor(&DESCRIPTOR)
             .items(items.clone())
             .build();
-        let mut input = PortMap::new();
-        input.insert(MAIN_PORT.into(), items);
-        match node.execute(&ctx, input).await? {
-            NodeOutcome::Output(out) => Ok(out.get(MAIN_PORT).cloned().unwrap_or_default()),
-            NodeOutcome::Suspend(_) => panic!("set does not suspend"),
+        let input = PortMap::from([(MAIN_PORT.to_owned(), items)]);
+        match SetNode.execute(&ctx, input).await? {
+            NodeOutcome::Output(map) => Ok(map),
+            NodeOutcome::Suspend(_) => panic!("unexpected suspend"),
         }
     }
 
     #[tokio::test]
-    async fn add_updates_and_nests_fields() {
-        let node = node();
-        let params = json!({
-            "mode": "add",
-            "fields": [
-                {"path": "status", "value": "active"},
-                {"path": "customer.tier", "value": "gold"},
-                {"path": "count", "value": "{{ $json.count }}"}
-            ]
-        });
+    async fn set_add_replace_and_nested_paths() {
         let out = run(
-            &node,
-            params,
+            json!({
+                "mode": "set",
+                "fields": [
+                    { "path": "user.name", "value": "Ada" },
+                    { "path": "count", "value": 42 },
+                    { "path": "active", "value": true }
+                ]
+            }),
+            vec![item(json!({ "count": 1, "existing": "ok" }))],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            Value::Object(out[MAIN_PORT][0].json.clone()),
+            json!({ "count": 42, "existing": "ok", "user": { "name": "Ada" }, "active": true })
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_and_keep_fields() {
+        let removed = run(
+            json!({
+                "mode": "remove",
+                "paths": [{ "path": "user.secret" }, { "path": "missing.path" }]
+            }),
             vec![item(
-                json!({"id": 1, "count": 3, "customer": {"name": "Ana"}}),
+                json!({ "user": { "name": "Ada", "secret": "x" }, "id": 1 }),
             )],
         )
         .await
-        .expect("run");
+        .unwrap();
         assert_eq!(
-            out[0].json,
-            match json!({
-                "id": 1,
-                "count": 3,
-                "status": "active",
-                "customer": {"name": "Ana", "tier": "gold"}
-            }) {
-                Value::Object(map) => map,
-                _ => panic!("json object"),
-            }
+            Value::Object(removed[MAIN_PORT][0].json.clone()),
+            json!({ "user": { "name": "Ada" }, "id": 1 })
         );
-    }
 
-    #[tokio::test]
-    async fn replace_builds_a_new_item() {
-        let node = node();
-        let params = json!({
-            "mode": "replace",
-            "fields": [
-                {"path": "name", "value": "{{ $json.first }}"},
-                {"path": "meta.ok", "value": true}
-            ]
-        });
-        let out = run(
-            &node,
-            params,
-            vec![item(json!({"first": "Ana", "drop": 1}))],
-        )
-        .await
-        .expect("run");
-        assert_eq!(
-            out[0].json,
-            match json!({"name": "Ana", "meta": {"ok": true}}) {
-                Value::Object(map) => map,
-                _ => panic!("json object"),
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn remove_and_keep_use_paths_only() {
-        let node = node();
-        let params = json!({
-            "mode": "remove",
-            "fields": [{"path": "secret"}, {"path": "meta.debug"}, {"path": "missing.path"}]
-        });
-        let out = run(
-            &node,
-            params,
+        let kept = run(
+            json!({
+                "mode": "keep",
+                "paths": [{ "path": "user.name" }, { "path": "absent" }]
+            }),
             vec![item(
-                json!({"id": 1, "secret": "x", "meta": {"debug": true, "ok": 1}}),
+                json!({ "user": { "name": "Ada", "secret": "x" }, "id": 1 }),
             )],
         )
         .await
-        .expect("run");
+        .unwrap();
         assert_eq!(
-            out[0].json,
-            match json!({"id": 1, "meta": {"ok": 1}}) {
-                Value::Object(map) => map,
-                _ => panic!("json object"),
-            }
-        );
-        let params = json!({
-            "mode": "keep",
-            "fields": [{"path": "id"}, {"path": "meta.ok"}, {"path": "missing"}]
-        });
-        let out = run(
-            &node,
-            params,
-            vec![item(
-                json!({"id": 1, "secret": "x", "meta": {"debug": true, "ok": 1}}),
-            )],
-        )
-        .await
-        .expect("run");
-        assert_eq!(
-            out[0].json,
-            match json!({"id": 1, "meta": {"ok": 1}}) {
-                Value::Object(map) => map,
-                _ => panic!("json object"),
-            }
+            Value::Object(kept[MAIN_PORT][0].json.clone()),
+            json!({ "user": { "name": "Ada" } })
         );
     }
 
     #[tokio::test]
-    async fn empty_input_gives_empty_output() {
-        let node = node();
-        let params = json!({"mode": "add", "fields": [{"path": "x", "value": 1}]});
-        let out = run(&node, params, Vec::new()).await.expect("run");
-        assert!(out.is_empty());
-    }
-
-    #[tokio::test]
-    async fn wrong_type_parent_and_prototype_paths_fail() {
-        let node = node();
-        let params = json!({"mode": "add", "fields": [{"path": "a.b", "value": 1}]});
-        let error = run(&node, params, vec![item(json!({"a": "text"}))])
+    async fn empty_input_returns_empty_output() {
+        let out = run(json!({ "mode": "set", "fields": [] }), vec![])
             .await
-            .unwrap_err();
-        assert_eq!(error.code, "invalid_path");
-        assert!(error.message.contains("because a is text"));
-        let error = run(
-            &node,
-            json!({"mode": "add", "fields": [{"path": "__proto__.polluted", "value": true}]}),
-            vec![item(json!({"id": 1}))],
-        )
-        .await
-        .unwrap_err();
-        assert!(error.message.contains("__proto__"));
-        assert!(error.message.contains("not allowed"));
-        let error = run(
-            &node,
-            json!({"mode": "remove", "fields": []}),
-            vec![item(json!({"id": 1}))],
-        )
-        .await
-        .unwrap_err();
-        assert!(error.message.contains("at least one field"));
-        let error = run(
-            &node,
-            json!({"mode": "add", "fields": [{"path": "x"}]}),
-            vec![item(json!({"id": 1}))],
-        )
-        .await
-        .unwrap_err();
-        assert!(error.message.contains("Enter a value for x"));
-        let error = run(
-            &node,
-            json!({"mode": "weird", "fields": [{"path": "x", "value": 1}]}),
-            vec![item(json!({"id": 1}))],
-        )
-        .await
-        .unwrap_err();
-        assert!(error.message.contains("Operation must be"));
-        let error = run(
-            &node,
-            json!({"mode": "add", "fields": [{"path": "a..b", "value": 1}]}),
-            vec![item(json!({"id": 1}))],
-        )
-        .await
-        .unwrap_err();
-        assert!(error.message.contains("between dots"));
+            .unwrap();
+        assert!(out[MAIN_PORT].is_empty());
     }
 
-    #[test]
-    fn validation_reports_paths_values_duplicates_and_types() {
-        let node = node();
-        let issues = node.validate(&json!({
-            "fields": [
-                {"path": "a", "value": 1},
-                {"path": "a", "value": 2},
-                {"path": "__proto__", "value": 3},
-                {"path": "b"},
-                {"path": 5, "value": 4}
-            ]
-        }));
-        assert!(
-            issues
-                .iter()
-                .any(|i| i.path == "fields[1].path" && i.message.contains("twice"))
-        );
-        assert!(
-            issues
-                .iter()
-                .any(|i| i.path == "fields[2].path" && i.message.contains("not allowed"))
-        );
-        assert!(
-            issues
-                .iter()
-                .any(|i| i.path == "fields[3].value" && i.message.contains("Enter a value"))
-        );
-        assert!(
-            issues
-                .iter()
-                .any(|i| i.path == "fields[4].path" && i.message.contains("must be text"))
-        );
-        let issues = node.validate(&json!({"mode": "bogus"}));
-        assert_eq!(issues[0].path, "mode");
-        let issues = node.validate(&json!({"fields": "nope"}));
-        assert_eq!(issues[0].path, "fields");
-        let issues = node.validate(&json!({
-            "mode": "remove",
-            "fields": [{"path": "a"}, {"path": "a.b"}]
-        }));
-        assert!(issues.is_empty());
-        assert_eq!(node.outputs(&json!({})), [MAIN_PORT]);
-        let mut registry = NodeRegistry::new();
-        register(&mut registry);
+    #[tokio::test]
+    async fn blocks_prototype_pollution_and_type_conflicts() {
+        let err = run(
+            json!({ "mode": "set", "fields": [{ "path": "__proto__.polluted", "value": true }] }),
+            vec![item(json!({}))],
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "forbidden_path");
+
+        let err = run(
+            json!({ "mode": "set", "fields": [{ "path": "a.b", "value": 1 }] }),
+            vec![item(json!({ "a": "not-an-object" }))],
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "path_conflict");
+    }
+
+    #[tokio::test]
+    async fn wrong_type_fields_returns_error() {
+        let err = run(
+            json!({ "mode": "set", "fields": "not-an-array" }),
+            vec![item(json!({}))],
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "invalid_params");
     }
 }

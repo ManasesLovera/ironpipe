@@ -1,212 +1,208 @@
 //! The `logic.filter` step.
 
+use std::sync::LazyLock;
+
 use ironpipe_core::{
     MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
-    ParamIssue, PortMap, async_trait,
+    ParamField, ParamIssue, ParamKind, PortMap, SelectOption, async_trait,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::conditions;
+use crate::conditions::{evaluate_check, validate_conditions, value_type_name};
 
-struct FilterNode {
-    descriptor: NodeDescriptor,
-}
+static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
+    node_type: "logic.filter",
+    version: 1,
+    name: "Filter",
+    description: "Keeps only the items that match a condition.",
+    group: NodeGroup::Logic,
+    icon: "filter",
+    inputs: vec![MAIN_PORT],
+    params: vec![
+        ParamField::new(
+            "mode",
+            "Check",
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "conditions",
+                    label: "Conditions",
+                },
+                SelectOption {
+                    value: "expression",
+                    label: "Expression",
+                },
+            ]),
+        )
+        .default_value("conditions"),
+        ParamField::new("conditions", "Conditions", ParamKind::Conditions)
+            .expressions()
+            .default_value(json!({ "match": "all", "conditions": [] }))
+            .show_when("mode", vec![json!("conditions")]),
+        ParamField::new("condition", "Expression", ParamKind::Text)
+            .required()
+            .expressions()
+            .help("An expression that returns true or false, such as {{ $json.active }}.")
+            .show_when("mode", vec![json!("expression")]),
+    ],
+    safe_to_repeat: true,
+});
 
-impl FilterNode {
-    fn new() -> Self {
-        Self {
-            descriptor: NodeDescriptor {
-                node_type: "logic.filter",
-                version: 1,
-                name: "Filter",
-                description: "Keep only the items that match a condition.",
-                group: NodeGroup::Logic,
-                icon: "filter",
-                inputs: vec![MAIN_PORT],
-                params: conditions::condition_fields(),
-                safe_to_repeat: true,
-            },
-        }
-    }
-}
+struct FilterNode;
 
 #[async_trait]
 impl Node for FilterNode {
     fn descriptor(&self) -> &NodeDescriptor {
-        &self.descriptor
+        &DESCRIPTOR
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
         let mut issues = Vec::new();
-        conditions::validate_condition_params(params, "", &mut issues);
+        let mode = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("conditions");
+        if !matches!(mode, "conditions" | "expression") {
+            issues.push(ParamIssue::new(
+                "mode",
+                format!("Invalid mode {mode:?}. Choose \"conditions\" or \"expression\"."),
+            ));
+        }
+        if mode == "conditions"
+            && let Some(conditions) = params.get("conditions")
+        {
+            issues.extend(validate_conditions(conditions, "conditions"));
+        }
         issues
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
-        vec![MAIN_PORT.into()]
+        vec![MAIN_PORT.to_owned()]
     }
 
     async fn execute(
         &self,
         ctx: &dyn NodeContext,
-        input: PortMap,
+        mut input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
+        let items = input.remove(MAIN_PORT).unwrap_or_default();
         let mut kept = Vec::new();
-        for (index, item) in input.into_values().flatten().enumerate() {
-            let params = ctx.params(index).await?;
-            let keep = conditions::evaluate_condition_params(&params)
-                .map_err(|error| error.into_node_error(index))?;
-            if keep {
+
+        for (index, item) in items.into_iter().enumerate() {
+            let resolved = ctx.params(index).await?;
+            let params = resolved.as_object().ok_or_else(|| {
+                NodeError::new(
+                    "invalid_params",
+                    format!(
+                        "Filter parameters must be an object, got {}.",
+                        value_type_name(&resolved)
+                    ),
+                )
+            })?;
+            if evaluate_check(params, "mode", index)? {
                 kept.push(item);
             }
         }
-        let mut output = PortMap::new();
-        output.insert(MAIN_PORT.into(), kept);
-        Ok(NodeOutcome::Output(output))
+
+        Ok(NodeOutcome::Output(PortMap::from([(
+            MAIN_PORT.to_owned(),
+            kept,
+        )])))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(FilterNode::new());
+    registry.register(FilterNode);
 }
 
 #[cfg(test)]
 mod tests {
     use ironpipe_core::{Item, NodeSpec, testkit::FakeContext};
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
-    fn node() -> FilterNode {
-        FilterNode::new()
-    }
-
-    fn spec(params: Value) -> NodeSpec {
-        NodeSpec::new("filter", "logic.filter").with_params(params)
-    }
-
     fn item(value: Value) -> Item {
-        match value {
-            Value::Object(map) => Item::new(map),
-            _ => panic!("item must be an object"),
-        }
+        Item::new(value.as_object().unwrap().clone())
     }
 
-    async fn run(node: &FilterNode, params: Value, items: Vec<Item>) -> Result<PortMap, NodeError> {
-        let ctx = FakeContext::builder(spec(params))
-            .descriptor(node.descriptor())
+    async fn run(params: Value, items: Vec<Item>) -> Result<PortMap, NodeError> {
+        let spec = NodeSpec::new("f", "logic.filter").with_params(params);
+        let ctx = FakeContext::builder(spec)
+            .descriptor(&DESCRIPTOR)
             .items(items.clone())
             .build();
-        let mut input = PortMap::new();
-        input.insert(MAIN_PORT.into(), items);
-        match node.execute(&ctx, input).await? {
-            NodeOutcome::Output(out) => Ok(out),
-            NodeOutcome::Suspend(_) => panic!("filter does not suspend"),
+        let input = PortMap::from([(MAIN_PORT.to_owned(), items)]);
+        match FilterNode.execute(&ctx, input).await? {
+            NodeOutcome::Output(map) => Ok(map),
+            NodeOutcome::Suspend(_) => panic!("unexpected suspend"),
         }
     }
 
     #[tokio::test]
-    async fn keeps_matching_items() {
-        let node = node();
-        let params = json!({
-            "mode": "conditions",
-            "conditions": {
-                "match": "any",
-                "conditions": [
-                    {"left": "{{ $json.kind }}", "operator": "equals", "right": "order"},
-                    {"left": "{{ $json.total }}", "operator": "greater_or_equal", "right": 100}
-                ]
-            }
-        });
+    async fn filters_with_conditions_all_and_any() {
         let items = vec![
-            item(json!({"kind": "order", "total": 10})),
-            item(json!({"kind": "refund", "total": 100})),
-            item(json!({"kind": "note", "total": 1})),
+            item(json!({ "role": "admin", "score": 90 })),
+            item(json!({ "role": "user", "score": 95 })),
+            item(json!({ "role": "user", "score": 10 })),
         ];
-        let out = run(&node, params, items).await.expect("run");
+        let out = run(
+            json!({
+                "mode": "conditions",
+                "conditions": {
+                    "match": "any",
+                    "conditions": [
+                        { "left": "{{ $json.role }}", "operator": "equals", "right": "admin" },
+                        { "left": "{{ $json.score }}", "operator": "greater", "right": 50 }
+                    ]
+                }
+            }),
+            items,
+        )
+        .await
+        .unwrap();
         assert_eq!(out[MAIN_PORT].len(), 2);
-        assert_eq!(out[MAIN_PORT][0].json["kind"], json!("order"));
-        assert_eq!(out[MAIN_PORT][1].json["total"], json!(100));
     }
 
     #[tokio::test]
-    async fn keeps_nothing_when_no_item_matches() {
-        let node = node();
-        let params = json!({
-            "mode": "conditions",
-            "conditions": {
-                "match": "all",
-                "conditions": [{"left": "{{ $json.v }}", "operator": "greater", "right": 5}]
-            }
-        });
-        let out = run(&node, params, vec![item(json!({"v": 1}))])
-            .await
-            .expect("run");
-        assert!(out[MAIN_PORT].is_empty());
-    }
+    async fn filters_with_expression_and_rejects_non_bool() {
+        let out = run(
+            json!({ "mode": "expression", "condition": "{{ $json.active }}" }),
+            vec![
+                item(json!({ "active": true })),
+                item(json!({ "active": false })),
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(out[MAIN_PORT].len(), 1);
 
-    #[tokio::test]
-    async fn handles_empty_input() {
-        let node = node();
-        let out = run(&node, json!({"condition": "{{ true }}"}), Vec::new())
-            .await
-            .expect("run");
-        assert!(out[MAIN_PORT].is_empty());
-    }
-
-    #[tokio::test]
-    async fn missing_field_and_wrong_type_fail_with_fix() {
-        let node = node();
-        let params = json!({
-            "mode": "conditions",
-            "conditions": {
-                "match": "all",
-                "conditions": [{"left": "{{ $json.count }}", "operator": "less", "right": 3}]
-            }
-        });
-        let error = run(&node, params, vec![item(json!({}))]).await.unwrap_err();
-        assert!(error.message.contains("missing (null)"));
-        let node = self::node();
-        let params = json!({
-            "mode": "conditions",
-            "conditions": {
-                "match": "all",
-                "conditions": [{"left": "{{ $json.count }}", "operator": "less", "right": 3}]
-            }
-        });
-        let error = run(&node, params, vec![item(json!({"count": "2"}))])
-            .await
-            .unwrap_err();
-        assert!(error.message.contains("compares numbers"));
-        let error = run(
-            &node,
-            json!({"condition": "{{ $json.has }}" }),
-            vec![item(json!({"has": "yes"}))],
+        let err = run(
+            json!({ "mode": "expression", "condition": "{{ $json.active }}" }),
+            vec![item(json!({ "active": "yes" }))],
         )
         .await
         .unwrap_err();
-        assert!(error.message.contains("instead of true or false"));
+        assert_eq!(err.code, "type_mismatch");
     }
 
-    #[test]
-    fn validation_and_outputs() {
-        let node = node();
-        assert_eq!(node.outputs(&json!({})), [MAIN_PORT]);
-        let issues = node.validate(&json!({
-            "mode": "conditions",
-            "conditions": {"match": "any", "conditions": []}
-        }));
-        assert_eq!(issues.len(), 1);
-        let issues = node.validate(&json!({
-            "mode": "conditions",
-            "conditions": {
-                "match": "any",
-                "conditions": [{"left": 1, "operator": "like", "right": 1}]
-            }
-        }));
-        assert!(issues[0].message.contains("Unknown operator"));
-        let mut registry = NodeRegistry::new();
-        register(&mut registry);
+    #[tokio::test]
+    async fn empty_and_missing_field_inputs() {
+        let out = run(json!({ "mode": "conditions" }), vec![]).await.unwrap();
+        assert!(out[MAIN_PORT].is_empty());
+
+        let out = run(
+            json!({
+                "mode": "conditions",
+                "conditions": {
+                    "match": "all",
+                    "conditions": [{ "left": "{{ $json.missing }}", "operator": "exists" }]
+                }
+            }),
+            vec![item(json!({}))],
+        )
+        .await
+        .unwrap();
+        assert!(out[MAIN_PORT].is_empty());
     }
 }

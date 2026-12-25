@@ -1,139 +1,115 @@
 //! The `logic.merge` step.
 
+use std::{collections::HashMap, sync::LazyLock};
+
 use ironpipe_core::{
-    Item, MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome,
+    Item, JsonMap, MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome,
     NodeRegistry, ParamField, ParamIssue, ParamKind, PortMap, SelectOption, async_trait,
 };
 use serde_json::{Value, json};
 
-use crate::conditions::values_equal;
-use crate::logic::set::{get_path, parse_path};
+use crate::conditions::{parse_dot_path, validate_dot_path, value_type_name};
 
-const SECOND_PORT: &str = "second";
+const INPUT_A: &str = "input_a";
+const INPUT_B: &str = "input_b";
 
-struct MergeNode {
-    descriptor: NodeDescriptor,
+static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
+    node_type: "logic.merge",
+    version: 1,
+    name: "Merge",
+    description: "Combines items from two inputs.",
+    group: NodeGroup::Logic,
+    icon: "merge",
+    inputs: vec![INPUT_A, INPUT_B],
+    params: vec![
+        ParamField::new(
+            "mode",
+            "Mode",
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "append",
+                    label: "Append",
+                },
+                SelectOption {
+                    value: "position",
+                    label: "Combine by position",
+                },
+                SelectOption {
+                    value: "match_field",
+                    label: "Combine by matching field",
+                },
+            ]),
+        )
+        .default_value("append"),
+        ParamField::new("match_field", "Matching field", ParamKind::Text)
+            .required()
+            .once()
+            .help("Dot path of the field to match across both inputs, such as id or user.id.")
+            .show_when("mode", vec![json!("match_field")]),
+        ParamField::new("keep_unmatched", "Keep unmatched items", ParamKind::Boolean)
+            .default_value(false)
+            .help("Include items from either input that have no match in the other input.")
+            .show_when("mode", vec![json!("match_field")]),
+    ],
+    safe_to_repeat: true,
+});
+
+struct MergeNode;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum MatchKey {
+    Bool(bool),
+    Number(u64),
+    String(String),
 }
 
-impl MergeNode {
-    fn new() -> Self {
-        Self {
-            descriptor: NodeDescriptor {
-                node_type: "logic.merge",
-                version: 1,
-                name: "Merge",
-                description: "Combine items from the main and second inputs into one output.",
-                group: NodeGroup::Logic,
-                icon: "merge",
-                inputs: vec![MAIN_PORT, SECOND_PORT],
-                params: vec![
-                    ParamField::new(
-                        "mode",
-                        "Combine using",
-                        ParamKind::Select(vec![
-                            SelectOption {
-                                value: "append",
-                                label: "Append",
-                            },
-                            SelectOption {
-                                value: "position",
-                                label: "Match by position",
-                            },
-                            SelectOption {
-                                value: "matching",
-                                label: "Match by field",
-                            },
-                        ]),
+impl MatchKey {
+    fn from_value(value: &Value, field: &str) -> Result<Option<Self>, NodeError> {
+        match value {
+            Value::Null => Ok(None),
+            Value::Bool(b) => Ok(Some(Self::Bool(*b))),
+            Value::Number(n) => {
+                let f = n.as_f64().ok_or_else(|| {
+                    NodeError::new(
+                        "type_mismatch",
+                        format!("Match field {field:?} contains a number that cannot be compared."),
                     )
-                    .default_value("append")
-                    .help(
-                        "Append keeps both lists in order. Match by position pairs items \
-                         with the same index. Match by field pairs items with the same \
-                         value in a field. When two items combine, the second input wins \
-                         on fields with the same name.",
-                    ),
-                    ParamField::new("field", "Match field", ParamKind::Text)
-                        .required()
-                        .help(
-                            "Dot path of the field to match, such as order_id. Items where \
-                             the field is missing or null do not match and pass through \
-                             unchanged.",
-                        )
-                        .show_when("mode", vec![json!("matching")]),
-                ],
-                safe_to_repeat: true,
-            },
-        }
-    }
-}
-
-fn invalid_params(message: impl Into<String>) -> NodeError {
-    NodeError::new("invalid_params", message)
-}
-
-fn parse_mode(params: &Value) -> Result<&'static str, NodeError> {
-    match params.get("mode") {
-        None | Some(Value::Null) => Ok("append"),
-        Some(Value::String(mode)) if mode == "append" => Ok("append"),
-        Some(Value::String(mode)) if mode == "position" => Ok("position"),
-        Some(Value::String(mode)) if mode == "matching" => Ok("matching"),
-        Some(_) => Err(invalid_params(
-            "Combine using must be append, position, or matching. Choose one in the step \
-             settings.",
-        )),
-    }
-}
-
-fn combine(first: &Item, second: &Item) -> Item {
-    let mut json = first.json.clone();
-    for (key, value) in &second.json {
-        json.insert(key.clone(), value.clone());
-    }
-    Item::new(json)
-}
-
-fn by_position(main: Vec<Item>, second: Vec<Item>) -> Vec<Item> {
-    let mut second = second.into_iter();
-    let mut out = Vec::with_capacity(main.len().max(second.len()));
-    for item in main {
-        match second.next() {
-            Some(other) => out.push(combine(&item, &other)),
-            None => out.push(item),
-        }
-    }
-    out.extend(second);
-    out
-}
-
-fn by_field(main: Vec<Item>, second: Vec<Item>, segments: &[String]) -> Vec<Item> {
-    let mut used = vec![false; second.len()];
-    let mut out = Vec::new();
-    for item in main {
-        let key = get_path(&item.json, segments);
-        let Some(key) = key.filter(|value| !value.is_null()) else {
-            out.push(item);
-            continue;
-        };
-        let mut matched = false;
-        for (index, other) in second.iter().enumerate() {
-            let Some(other_key) = get_path(&other.json, segments) else {
-                continue;
-            };
-            if other_key.is_null() || !values_equal(key, other_key) {
-                continue;
+                })?;
+                if !f.is_finite() {
+                    return Err(NodeError::new(
+                        "type_mismatch",
+                        format!("Match field {field:?} contains a non-finite number."),
+                    ));
+                }
+                let normalized = if f == 0.0 { 0.0_f64 } else { f };
+                Ok(Some(Self::Number(normalized.to_bits())))
             }
-            used[index] = true;
-            matched = true;
-            out.push(combine(&item, other));
-        }
-        if !matched {
-            out.push(item);
+            Value::String(s) => Ok(Some(Self::String(s.clone()))),
+            other => Err(NodeError::new(
+                "type_mismatch",
+                format!(
+                    "Match field {field:?} cannot be matched on {} values. \
+                     Use a string, number, or boolean field.",
+                    value_type_name(other)
+                ),
+            )),
         }
     }
-    for (index, item) in second.into_iter().enumerate() {
-        if !used[index] {
-            out.push(item);
-        }
+}
+
+fn get_at_path<'a>(root: &'a JsonMap, segments: &[&str]) -> Option<&'a Value> {
+    let (first, rest) = segments.split_first()?;
+    let mut current = root.get(*first)?;
+    for segment in rest {
+        current = current.as_object()?.get(*segment)?;
+    }
+    Some(current)
+}
+
+fn merge_json(a: &JsonMap, b: &JsonMap) -> JsonMap {
+    let mut out = a.clone();
+    for (k, v) in b {
+        out.insert(k.clone(), v.clone());
     }
     out
 }
@@ -141,309 +117,277 @@ fn by_field(main: Vec<Item>, second: Vec<Item>, segments: &[String]) -> Vec<Item
 #[async_trait]
 impl Node for MergeNode {
     fn descriptor(&self) -> &NodeDescriptor {
-        &self.descriptor
+        &DESCRIPTOR
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
         let mut issues = Vec::new();
-        let Some(object) = params.as_object() else {
-            return issues;
-        };
-        let mode = match object.get("mode") {
-            None | Some(Value::Null) => "append",
-            Some(Value::String(mode))
-                if matches!(mode.as_str(), "append" | "position" | "matching") =>
-            {
-                mode.as_str()
-            }
-            Some(_) => {
-                issues.push(ParamIssue::new(
-                    "mode",
-                    "Choose append, position, or matching.",
-                ));
-                return issues;
-            }
-        };
-        if mode == "matching" {
-            match object.get("field") {
-                None | Some(Value::Null) => {}
-                Some(Value::String(raw)) => {
-                    if !raw.trim().is_empty()
-                        && let Err(message) = parse_path(raw)
-                    {
-                        issues.push(ParamIssue::new("field", message));
-                    }
-                }
-                Some(_) => issues.push(ParamIssue::new(
-                    "field",
-                    "The match field must be text, such as order_id.",
-                )),
-            }
+        let mode = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("append");
+        if !matches!(mode, "append" | "position" | "match_field") {
+            issues.push(ParamIssue::new(
+                "mode",
+                format!(
+                    "Invalid mode {mode:?}. Choose \"append\", \"position\", or \"match_field\"."
+                ),
+            ));
+        }
+        if mode == "match_field"
+            && let Some(field) = params.get("match_field").and_then(Value::as_str)
+            && !field.trim().is_empty()
+            && let Some(issue) = validate_dot_path(field, "match_field".to_owned())
+        {
+            issues.push(issue);
         }
         issues
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
-        vec![MAIN_PORT.into()]
+        vec![MAIN_PORT.to_owned()]
     }
 
     async fn execute(
         &self,
         ctx: &dyn NodeContext,
-        input: PortMap,
+        mut input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        let params = ctx.params(0).await?;
-        let mode = parse_mode(&params)?;
-        let mut input = input;
-        let main = input.remove(MAIN_PORT).unwrap_or_default();
-        let second = input.remove(SECOND_PORT).unwrap_or_default();
-        let items = match mode {
+        let resolved = ctx.params(0).await?;
+        let params = resolved.as_object().ok_or_else(|| {
+            NodeError::new(
+                "invalid_params",
+                format!(
+                    "Merge parameters must be an object, got {}.",
+                    value_type_name(&resolved)
+                ),
+            )
+        })?;
+        let mode = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("append");
+
+        let a = input.remove(INPUT_A).unwrap_or_default();
+        let b = input.remove(INPUT_B).unwrap_or_default();
+
+        let out = match mode {
             "append" => {
-                let mut items = main;
-                items.extend(second);
-                items
+                let mut combined = Vec::with_capacity(a.len() + b.len());
+                combined.extend(a);
+                combined.extend(b);
+                combined
             }
-            "position" => by_position(main, second),
-            "matching" => {
-                let field = match params.get("field") {
-                    Some(Value::String(field)) if !field.trim().is_empty() => field.as_str(),
-                    _ => {
-                        return Err(invalid_params(
-                            "Enter the field to match on, such as order_id.",
+            "position" => {
+                let len = a.len().max(b.len());
+                let mut combined = Vec::with_capacity(len);
+                for i in 0..len {
+                    match (a.get(i), b.get(i)) {
+                        (Some(ia), Some(ib)) => {
+                            combined.push(Item::new(merge_json(&ia.json, &ib.json)))
+                        }
+                        (Some(ia), None) => combined.push(ia.clone()),
+                        (None, Some(ib)) => combined.push(ib.clone()),
+                        (None, None) => {}
+                    }
+                }
+                combined
+            }
+            "match_field" => {
+                let field = params
+                    .get("match_field")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        NodeError::new(
+                            "invalid_params",
+                            "Enter a matching field path for match_field mode.",
+                        )
+                    })?;
+                let segments = parse_dot_path(field)?;
+                let keep_unmatched = match params.get("keep_unmatched") {
+                    Some(Value::Bool(flag)) => *flag,
+                    None => false,
+                    Some(other) => {
+                        return Err(NodeError::new(
+                            "type_mismatch",
+                            format!(
+                                "keep_unmatched must be a boolean, got {}.",
+                                value_type_name(other)
+                            ),
                         ));
                     }
                 };
-                let segments = parse_path(field)
-                    .map_err(|message| invalid_params(format!("Match field: {message}")))?;
-                by_field(main, second, &segments)
+
+                let mut index_b: HashMap<MatchKey, Vec<usize>> = HashMap::new();
+                for (bi, ib) in b.iter().enumerate() {
+                    if let Some(val) = get_at_path(&ib.json, &segments)
+                        && let Some(key) = MatchKey::from_value(val, field)?
+                    {
+                        index_b.entry(key).or_default().push(bi);
+                    }
+                }
+
+                let mut b_matched = vec![false; b.len()];
+                let mut combined = Vec::new();
+                for ia in &a {
+                    let key = get_at_path(&ia.json, &segments)
+                        .map(|val| MatchKey::from_value(val, field))
+                        .transpose()?
+                        .flatten();
+                    if let Some(key) = key
+                        && let Some(matches) = index_b.get(&key)
+                    {
+                        for &bi in matches {
+                            b_matched[bi] = true;
+                            combined.push(Item::new(merge_json(&ia.json, &b[bi].json)));
+                        }
+                    } else if keep_unmatched {
+                        combined.push(ia.clone());
+                    }
+                }
+
+                if keep_unmatched {
+                    for (bi, ib) in b.into_iter().enumerate() {
+                        if !b_matched[bi] {
+                            combined.push(ib);
+                        }
+                    }
+                }
+                combined
             }
             other => {
-                return Err(invalid_params(format!(
-                    "Unknown Merge mode {other:?}. Choose append, position, or matching."
-                )));
+                return Err(NodeError::new(
+                    "invalid_params",
+                    format!(
+                        "Unknown Merge mode {other:?}. Use \"append\", \"position\", or \"match_field\"."
+                    ),
+                ));
             }
         };
-        let mut output = PortMap::new();
-        output.insert(MAIN_PORT.into(), items);
-        Ok(NodeOutcome::Output(output))
+
+        Ok(NodeOutcome::Output(PortMap::from([(
+            MAIN_PORT.to_owned(),
+            out,
+        )])))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(MergeNode::new());
+    registry.register(MergeNode);
 }
 
 #[cfg(test)]
 mod tests {
-    use ironpipe_core::{Item, NodeSpec, testkit::FakeContext};
-    use serde_json::{Value, json};
+    use ironpipe_core::{NodeSpec, testkit::FakeContext};
+    use serde_json::json;
 
     use super::*;
 
-    fn node() -> MergeNode {
-        MergeNode::new()
-    }
-
-    fn spec(params: Value) -> NodeSpec {
-        NodeSpec::new("join", "logic.merge").with_params(params)
-    }
-
     fn item(value: Value) -> Item {
-        match value {
-            Value::Object(map) => Item::new(map),
-            _ => panic!("item must be an object"),
-        }
+        Item::new(value.as_object().unwrap().clone())
     }
 
-    async fn run(
-        node: &MergeNode,
-        params: Value,
-        main: Vec<Item>,
-        second: Vec<Item>,
-    ) -> Result<Vec<Item>, NodeError> {
-        let ctx = FakeContext::builder(spec(params))
-            .descriptor(node.descriptor())
+    async fn run(params: Value, a: Vec<Item>, b: Vec<Item>) -> Result<PortMap, NodeError> {
+        let spec = NodeSpec::new("m", "logic.merge").with_params(params);
+        let ctx = FakeContext::builder(spec)
+            .descriptor(&DESCRIPTOR)
+            .items(a.clone())
             .build();
-        let mut input = PortMap::new();
-        input.insert(MAIN_PORT.into(), main);
-        input.insert(SECOND_PORT.into(), second);
-        match node.execute(&ctx, input).await? {
-            NodeOutcome::Output(out) => Ok(out.get(MAIN_PORT).cloned().unwrap_or_default()),
-            NodeOutcome::Suspend(_) => panic!("merge does not suspend"),
+        let input = PortMap::from([(INPUT_A.to_owned(), a), (INPUT_B.to_owned(), b)]);
+        match MergeNode.execute(&ctx, input).await? {
+            NodeOutcome::Output(map) => Ok(map),
+            NodeOutcome::Suspend(_) => panic!("unexpected suspend"),
         }
     }
 
     #[tokio::test]
-    async fn append_keeps_order() {
-        let node = node();
+    async fn append_handles_normal_and_empty_inputs() {
         let out = run(
-            &node,
-            json!({"mode": "append"}),
-            vec![item(json!({"a": 1}))],
-            vec![item(json!({"b": 2}))],
+            json!({ "mode": "append" }),
+            vec![item(json!({ "id": 1 }))],
+            vec![item(json!({ "id": 2 }))],
         )
         .await
-        .expect("run");
-        assert_eq!(out.len(), 2);
-        assert_eq!(out[0].json["a"], json!(1));
-        assert_eq!(out[1].json["b"], json!(2));
+        .unwrap();
+        assert_eq!(out[MAIN_PORT].len(), 2);
+
+        let empty = run(json!({ "mode": "append" }), vec![], vec![])
+            .await
+            .unwrap();
+        assert!(empty[MAIN_PORT].is_empty());
     }
 
     #[tokio::test]
-    async fn position_pairs_and_passes_leftovers_through() {
-        let node = node();
+    async fn position_handles_unequal_lengths() {
         let out = run(
-            &node,
-            json!({"mode": "position"}),
-            vec![
-                item(json!({"a": 1, "shared": "first"})),
-                item(json!({"a": 2})),
-            ],
-            vec![item(json!({"b": 1, "shared": "second"}))],
+            json!({ "mode": "position" }),
+            vec![item(json!({ "a": 1 })), item(json!({ "a": 2 }))],
+            vec![item(json!({ "b": 10 }))],
         )
         .await
-        .expect("run");
-        assert_eq!(out.len(), 2);
+        .unwrap();
+        assert_eq!(out[MAIN_PORT].len(), 2);
         assert_eq!(
-            out[0].json,
-            match json!({"a": 1, "b": 1, "shared": "second"}) {
-                Value::Object(map) => map,
-                _ => panic!("json object"),
-            }
+            Value::Object(out[MAIN_PORT][0].json.clone()),
+            json!({ "a": 1, "b": 10 })
         );
-        assert_eq!(out[1].json["a"], json!(2));
+        assert_eq!(
+            Value::Object(out[MAIN_PORT][1].json.clone()),
+            json!({ "a": 2 })
+        );
     }
 
     #[tokio::test]
-    async fn matching_is_an_outer_join_with_strict_types() {
-        let node = node();
-        let params = json!({"mode": "matching", "field": "order_id"});
+    async fn match_field_does_not_coerce_types_and_supports_keep_unmatched() {
+        let a = vec![
+            item(json!({ "id": 1, "name": "Ada" })),
+            item(json!({ "id": "2", "name": "Grace" })),
+            item(json!({ "name": "NoId" })),
+        ];
+        let b = vec![
+            item(json!({ "id": 1.0, "role": "eng" })),
+            item(json!({ "id": 2, "role": "math" })),
+        ];
         let out = run(
-            &node,
-            params,
-            vec![
-                item(json!({"order_id": 1, "name": "Ana"})),
-                item(json!({"order_id": "2", "name": "Luis"})),
-            ],
-            vec![
-                item(json!({"order_id": 1, "total": 10})),
-                item(json!({"order_id": 2, "total": 20})),
-                item(json!({})),
-            ],
+            json!({ "mode": "match_field", "match_field": "id", "keep_unmatched": false }),
+            a.clone(),
+            b.clone(),
         )
         .await
-        .expect("run");
-        // order 1 matches; "2" and 2 do not; the item without a field passes through.
-        assert_eq!(out.len(), 4);
-        assert_eq!(out[0].json["name"], json!("Ana"));
-        assert_eq!(out[0].json["total"], json!(10));
-        assert_eq!(out[1].json["name"], json!("Luis"));
-        assert_eq!(out[2].json["order_id"], json!(2));
-        assert!(out[3].json.is_empty());
+        .unwrap();
+        assert_eq!(out[MAIN_PORT].len(), 1);
+        assert_eq!(out[MAIN_PORT][0].json["name"], "Ada");
+        assert_eq!(out[MAIN_PORT][0].json["role"], "eng");
+
+        let kept = run(
+            json!({ "mode": "match_field", "match_field": "id", "keep_unmatched": true }),
+            a,
+            b,
+        )
+        .await
+        .unwrap();
+        assert_eq!(kept[MAIN_PORT].len(), 4);
     }
 
     #[tokio::test]
-    async fn matching_supports_nested_paths_and_many_matches() {
-        let node = node();
-        let params = json!({"mode": "matching", "field": "customer.id"});
-        let out = run(
-            &node,
-            params,
-            vec![item(json!({"customer": {"id": 7}, "a": 1}))],
-            vec![
-                item(json!({"customer": {"id": 7}, "b": 1})),
-                item(json!({"customer": {"id": 7}, "b": 2})),
-            ],
-        )
-        .await
-        .expect("run");
-        assert_eq!(out.len(), 2);
-        assert_eq!(out[1].json["b"], json!(2));
-    }
-
-    #[tokio::test]
-    async fn empty_inputs_and_missing_ports() {
-        let node = node();
-        let out = run(&node, json!({"mode": "append"}), Vec::new(), Vec::new())
-            .await
-            .expect("run");
-        assert!(out.is_empty());
-        let out = run(
-            &node,
-            json!({"mode": "position"}),
-            Vec::new(),
-            vec![item(json!({"x": 1}))],
-        )
-        .await
-        .expect("run");
-        assert_eq!(out.len(), 1);
-        let out = run(
-            &node,
-            json!({"mode": "matching", "field": "id"}),
-            vec![item(json!({"id": 1}))],
-            Vec::new(),
-        )
-        .await
-        .expect("run");
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].json["id"], json!(1));
-        let out = run(
-            &node,
-            json!({"mode": "matching", "field": "id"}),
-            vec![item(json!({"id": null})), item(json!({}))],
-            vec![item(json!({"id": null}))],
-        )
-        .await
-        .expect("run");
-        assert_eq!(out.len(), 3);
-    }
-
-    #[tokio::test]
-    async fn wrong_params_are_reported() {
-        let node = node();
-        let error = run(&node, json!({"mode": "nope"}), Vec::new(), Vec::new())
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, "invalid_params");
-        let error = run(
-            &node,
-            json!({"mode": "matching"}),
-            vec![item(json!({"id": 1}))],
-            Vec::new(),
+    async fn match_field_rejects_object_key_and_forbidden_path() {
+        let err = run(
+            json!({ "mode": "match_field", "match_field": "id" }),
+            vec![item(json!({ "id": { "nested": 1 } }))],
+            vec![],
         )
         .await
         .unwrap_err();
-        assert!(error.message.contains("Enter the field"));
-        let error = run(
-            &node,
-            json!({"mode": "matching", "field": "__proto__"}),
-            vec![item(json!({"id": 1}))],
-            Vec::new(),
+        assert_eq!(err.code, "type_mismatch");
+
+        let err = run(
+            json!({ "mode": "match_field", "match_field": "__proto__" }),
+            vec![],
+            vec![],
         )
         .await
         .unwrap_err();
-        assert!(error.message.contains("not allowed"));
-    }
-
-    #[test]
-    fn validation_and_outputs() {
-        let node = node();
-        assert_eq!(node.outputs(&json!({})), [MAIN_PORT]);
-        assert_eq!(node.descriptor().inputs, [MAIN_PORT, SECOND_PORT]);
-        let issues = node.validate(&json!({"mode": "nope"}));
-        assert_eq!(issues[0].path, "mode");
-        let issues = node.validate(&json!({"mode": "matching", "field": "a..b"}));
-        assert_eq!(issues[0].path, "field");
-        assert!(
-            node.validate(&json!({"mode": "matching", "field": "order_id"}))
-                .is_empty()
-        );
-        assert!(
-            node.validate(&json!({"mode": "append", "field": 5}))
-                .is_empty()
-        );
-        let mut registry = NodeRegistry::new();
-        register(&mut registry);
+        assert_eq!(err.code, "forbidden_path");
     }
 }

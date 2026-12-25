@@ -1,43 +1,37 @@
 //! The `trigger.manual` step.
 
+use std::sync::LazyLock;
+
 use ironpipe_core::{
-    Node, NodeContext, NodeDescriptor, NodeError, NodeOutcome, NodeRegistry, ParamIssue, PortMap,
-    async_trait,
+    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
+    PortMap, async_trait,
 };
 use serde_json::Value;
 
-use super::{passthrough, trigger_descriptor};
+use super::pass_through;
 
-struct ManualNode {
-    descriptor: NodeDescriptor,
-}
+static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
+    node_type: "trigger.manual",
+    version: 1,
+    name: "Manual trigger",
+    description: "Starts a workflow when you run it by hand.",
+    group: NodeGroup::Trigger,
+    icon: "play",
+    inputs: Vec::new(),
+    params: Vec::new(),
+    safe_to_repeat: true,
+});
 
-impl ManualNode {
-    fn new() -> Self {
-        Self {
-            descriptor: trigger_descriptor(
-                "trigger.manual",
-                "Manual trigger",
-                "Start a run by hand from the editor or the command line.",
-                "play",
-                Vec::new(),
-            ),
-        }
-    }
-}
+struct ManualTrigger;
 
 #[async_trait]
-impl Node for ManualNode {
+impl Node for ManualTrigger {
     fn descriptor(&self) -> &NodeDescriptor {
-        &self.descriptor
-    }
-
-    fn validate(&self, _params: &Value) -> Vec<ParamIssue> {
-        Vec::new()
+        &DESCRIPTOR
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
-        vec!["main".into()]
+        vec![MAIN_PORT.to_owned()]
     }
 
     async fn execute(
@@ -45,55 +39,11 @@ impl Node for ManualNode {
         _ctx: &dyn NodeContext,
         input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        passthrough(input)
+        pass_through(input)
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(ManualNode::new());
-}
-
-#[cfg(test)]
-mod tests {
-    use ironpipe_core::{Item, NodeSpec, testkit::FakeContext};
-    use serde_json::{Value, json};
-
-    use super::*;
-
-    #[tokio::test]
-    async fn passes_input_items_through() {
-        let node = ManualNode::new();
-        let item = Item::new(match json!({"name": "Ana"}) {
-            Value::Object(map) => map,
-            _ => panic!("object"),
-        });
-        let ctx = FakeContext::builder(NodeSpec::new("start", "trigger.manual"))
-            .descriptor(node.descriptor())
-            .items(vec![item.clone()])
-            .build();
-        let mut input = PortMap::new();
-        input.insert("main".into(), vec![item.clone()]);
-        let NodeOutcome::Output(out) = node.execute(&ctx, input).await.expect("run") else {
-            panic!("trigger does not suspend");
-        };
-        assert_eq!(out["main"], [item]);
-        let NodeOutcome::Output(out) = node.execute(&ctx, PortMap::new()).await.expect("run")
-        else {
-            panic!("trigger does not suspend");
-        };
-        assert!(out["main"].is_empty());
-    }
-
-    #[test]
-    fn has_no_inputs_or_params() {
-        let node = ManualNode::new();
-        assert!(node.descriptor().inputs.is_empty());
-        assert!(node.descriptor().params.is_empty());
-        assert!(node.descriptor().safe_to_repeat);
-        assert_eq!(node.outputs(&json!({})), ["main"]);
-        assert!(node.validate(&json!({})).is_empty());
-        let mut registry = NodeRegistry::new();
-        register(&mut registry);
-    }
+    registry.register(ManualTrigger);
 }

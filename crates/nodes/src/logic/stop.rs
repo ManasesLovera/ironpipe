@@ -1,63 +1,38 @@
 //! The `logic.stop` step.
 
+use std::sync::LazyLock;
+
 use ironpipe_core::{
-    Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry, ParamField,
-    ParamIssue, ParamKind, PortMap, async_trait,
+    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
+    ParamField, ParamKind, PortMap, async_trait,
 };
 use serde_json::Value;
 
-const DEFAULT_MESSAGE: &str = "Stopped by the workflow.";
+use crate::conditions::value_type_name;
 
-struct StopNode {
-    descriptor: NodeDescriptor,
-}
+static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
+    node_type: "logic.stop",
+    version: 1,
+    name: "Stop with error",
+    description: "Stops the workflow run with a custom error message.",
+    group: NodeGroup::Logic,
+    icon: "octagon-x",
+    inputs: vec![MAIN_PORT],
+    params: vec![
+        ParamField::new("message", "Error message", ParamKind::Text)
+            .required()
+            .expressions()
+            .default_value("Stopped by workflow."),
+    ],
+    safe_to_repeat: true,
+});
 
-impl StopNode {
-    fn new() -> Self {
-        Self {
-            descriptor: NodeDescriptor {
-                node_type: "logic.stop",
-                version: 1,
-                name: "Stop with error",
-                description: "Stop the run with a custom error message.",
-                group: NodeGroup::Logic,
-                icon: "octagon-x",
-                inputs: vec![ironpipe_core::MAIN_PORT],
-                params: vec![
-                    ParamField::new("message", "Message", ParamKind::LongText)
-                        .required()
-                        .expressions()
-                        .once()
-                        .default_value(DEFAULT_MESSAGE)
-                        .help(
-                            "Error message shown for the run. Expressions are allowed and \
-                             use the first input item. The error is never retried.",
-                        ),
-                ],
-                safe_to_repeat: true,
-            },
-        }
-    }
-}
+struct StopNode;
 
 #[async_trait]
 impl Node for StopNode {
     fn descriptor(&self) -> &NodeDescriptor {
-        &self.descriptor
-    }
-
-    fn validate(&self, params: &Value) -> Vec<ParamIssue> {
-        let mut issues = Vec::new();
-        if let Some(object) = params.as_object() {
-            match object.get("message") {
-                None | Some(Value::Null) | Some(Value::String(_)) => {}
-                Some(_) => issues.push(ParamIssue::new(
-                    "message",
-                    "The message must be text. Write the error message in the Message field.",
-                )),
-            }
-        }
-        issues
+        &DESCRIPTOR
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
@@ -69,15 +44,17 @@ impl Node for StopNode {
         ctx: &dyn NodeContext,
         _input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        let params = ctx.params(0).await?;
-        let message = match params.get("message") {
-            None | Some(Value::Null) => DEFAULT_MESSAGE.to_owned(),
-            Some(Value::String(text)) if text.trim().is_empty() => DEFAULT_MESSAGE.to_owned(),
-            Some(Value::String(text)) => text.clone(),
-            Some(_) => {
+        let resolved = ctx.params(0).await?;
+        let message = match resolved.get("message") {
+            Some(Value::String(text)) if !text.trim().is_empty() => text.clone(),
+            Some(Value::String(_)) | None => "Stopped by workflow.".to_owned(),
+            Some(other) => {
                 return Err(NodeError::new(
-                    "invalid_params",
-                    "The message must be text. Write the error message in the Message field.",
+                    "type_mismatch",
+                    format!(
+                        "Error message must be a string, got {}.",
+                        value_type_name(other)
+                    ),
                 ));
             }
         };
@@ -87,79 +64,50 @@ impl Node for StopNode {
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(StopNode::new());
+    registry.register(StopNode);
 }
 
 #[cfg(test)]
 mod tests {
     use ironpipe_core::{Item, NodeSpec, testkit::FakeContext};
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
-    fn node() -> StopNode {
-        StopNode::new()
-    }
-
     fn item(value: Value) -> Item {
-        match value {
-            Value::Object(map) => Item::new(map),
-            _ => panic!("item must be an object"),
-        }
+        Item::new(value.as_object().unwrap().clone())
     }
 
     #[tokio::test]
-    async fn stops_with_custom_message_and_is_not_retryable() {
-        let node = node();
-        let params = json!({"message": "Order {{ $json.id }} was rejected"});
-        let items = vec![item(json!({"id": 42}))];
-        let ctx = FakeContext::builder(NodeSpec::new("stop", "logic.stop").with_params(params))
-            .descriptor(node.descriptor())
-            .items(items.clone())
+    async fn stops_with_non_retryable_custom_message() {
+        let spec = NodeSpec::new("stop", "logic.stop")
+            .with_params(json!({ "message": "Order {{ $json.id }} failed validation." }));
+        let ctx = FakeContext::builder(spec)
+            .descriptor(&DESCRIPTOR)
+            .items(vec![item(json!({ "id": 42 }))])
             .build();
-        let mut input = PortMap::new();
-        input.insert("main".into(), items);
-        let error = node.execute(&ctx, input).await.unwrap_err();
-        assert_eq!(error.code, "stopped");
-        assert_eq!(error.message, "Order 42 was rejected");
-        assert!(!error.retryable);
+        let err = StopNode.execute(&ctx, PortMap::new()).await.unwrap_err();
+        assert_eq!(err.code, "stopped");
+        assert_eq!(err.message, "Order 42 failed validation.");
+        assert!(!err.retryable);
     }
 
     #[tokio::test]
-    async fn uses_default_for_missing_message_and_empty_input() {
-        let node = node();
-        let ctx = FakeContext::builder(NodeSpec::new("stop", "logic.stop"))
-            .descriptor(node.descriptor())
-            .build();
-        let error = node.execute(&ctx, PortMap::new()).await.unwrap_err();
-        assert_eq!(error.code, "stopped");
-        assert_eq!(error.message, DEFAULT_MESSAGE);
-        assert!(!error.retryable);
+    async fn empty_input_and_missing_message_use_default() {
+        let spec = NodeSpec::new("stop", "logic.stop").with_params(json!({}));
+        let ctx = FakeContext::builder(spec).descriptor(&DESCRIPTOR).build();
+        let err = StopNode.execute(&ctx, PortMap::new()).await.unwrap_err();
+        assert_eq!(err.code, "stopped");
+        assert_eq!(err.message, "Stopped by workflow.");
+        assert!(!err.retryable);
     }
 
     #[tokio::test]
-    async fn wrong_message_type_fails_cleanly() {
-        let node = node();
-        let ctx = FakeContext::builder(
-            NodeSpec::new("stop", "logic.stop").with_params(json!({"message": 5})),
-        )
-        .descriptor(node.descriptor())
-        .build();
-        let error = node.execute(&ctx, PortMap::new()).await.unwrap_err();
-        assert_eq!(error.code, "invalid_params");
-        assert!(error.message.contains("must be text"));
-    }
-
-    #[test]
-    fn has_no_outputs_and_validates_message_type() {
-        let node = node();
-        assert!(node.outputs(&json!({})).is_empty());
-        assert!(node.validate(&json!({"message": "hi"})).is_empty());
-        assert!(node.validate(&json!({})).is_empty());
-        let issues = node.validate(&json!({"message": []}));
-        assert_eq!(issues.len(), 1);
-        assert_eq!(issues[0].path, "message");
-        let mut registry = NodeRegistry::new();
-        register(&mut registry);
+    async fn wrong_type_message_returns_non_retryable_error() {
+        let spec = NodeSpec::new("stop", "logic.stop").with_params(json!({ "message": 123 }));
+        let ctx = FakeContext::builder(spec).descriptor(&DESCRIPTOR).build();
+        let err = StopNode.execute(&ctx, PortMap::new()).await.unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
+        assert!(!err.retryable);
     }
 }

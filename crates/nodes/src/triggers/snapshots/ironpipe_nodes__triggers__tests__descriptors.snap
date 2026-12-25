@@ -7,7 +7,7 @@ expression: descriptors
     "type": "logic.filter",
     "version": 1,
     "name": "Filter",
-    "description": "Keep only the items that match a condition.",
+    "description": "Keeps only the items that match a condition.",
     "group": "logic",
     "icon": "filter",
     "inputs": [
@@ -16,31 +16,52 @@ expression: descriptors
     "params": [
       {
         "key": "mode",
-        "label": "Match using",
+        "label": "Check",
         "help": null,
         "kind": {
           "type": "select",
           "value": [
             {
-              "value": "expression",
-              "label": "Expression"
-            },
-            {
               "value": "conditions",
               "label": "Conditions"
+            },
+            {
+              "value": "expression",
+              "label": "Expression"
             }
           ]
         },
         "required": false,
-        "default": "expression",
+        "default": "conditions",
         "expressions": false,
         "once": false,
         "show_when": null
       },
       {
+        "key": "conditions",
+        "label": "Conditions",
+        "help": null,
+        "kind": {
+          "type": "conditions"
+        },
+        "required": false,
+        "default": {
+          "conditions": [],
+          "match": "all"
+        },
+        "expressions": true,
+        "once": false,
+        "show_when": {
+          "key": "mode",
+          "equals": [
+            "conditions"
+          ]
+        }
+      },
+      {
         "key": "condition",
         "label": "Expression",
-        "help": "One expression that returns true or false, such as {{ $json.status === 'open' }}.",
+        "help": "An expression that returns true or false, such as {{ $json.active }}.",
         "kind": {
           "type": "text"
         },
@@ -52,24 +73,6 @@ expression: descriptors
           "key": "mode",
           "equals": [
             "expression"
-          ]
-        }
-      },
-      {
-        "key": "conditions",
-        "label": "Conditions",
-        "help": "All or any of these conditions must be true.",
-        "kind": {
-          "type": "conditions"
-        },
-        "required": true,
-        "default": null,
-        "expressions": true,
-        "once": false,
-        "show_when": {
-          "key": "mode",
-          "equals": [
-            "conditions"
           ]
         }
       }
@@ -80,7 +83,7 @@ expression: descriptors
     "type": "logic.if",
     "version": 1,
     "name": "If",
-    "description": "Send each item to one of two outputs based on a condition.",
+    "description": "Splits items between true and false outputs based on a condition.",
     "group": "logic",
     "icon": "git-branch",
     "inputs": [
@@ -89,31 +92,52 @@ expression: descriptors
     "params": [
       {
         "key": "mode",
-        "label": "Match using",
+        "label": "Check",
         "help": null,
         "kind": {
           "type": "select",
           "value": [
             {
-              "value": "expression",
-              "label": "Expression"
-            },
-            {
               "value": "conditions",
               "label": "Conditions"
+            },
+            {
+              "value": "expression",
+              "label": "Expression"
             }
           ]
         },
         "required": false,
-        "default": "expression",
+        "default": "conditions",
         "expressions": false,
         "once": false,
         "show_when": null
       },
       {
+        "key": "conditions",
+        "label": "Conditions",
+        "help": null,
+        "kind": {
+          "type": "conditions"
+        },
+        "required": false,
+        "default": {
+          "conditions": [],
+          "match": "all"
+        },
+        "expressions": true,
+        "once": false,
+        "show_when": {
+          "key": "mode",
+          "equals": [
+            "conditions"
+          ]
+        }
+      },
+      {
         "key": "condition",
         "label": "Expression",
-        "help": "One expression that returns true or false, such as {{ $json.status === 'open' }}.",
+        "help": "An expression that returns true or false, such as {{ $json.urgent }}.",
         "kind": {
           "type": "text"
         },
@@ -127,24 +151,6 @@ expression: descriptors
             "expression"
           ]
         }
-      },
-      {
-        "key": "conditions",
-        "label": "Conditions",
-        "help": "All or any of these conditions must be true.",
-        "kind": {
-          "type": "conditions"
-        },
-        "required": true,
-        "default": null,
-        "expressions": true,
-        "once": false,
-        "show_when": {
-          "key": "mode",
-          "equals": [
-            "conditions"
-          ]
-        }
       }
     ],
     "safe_to_repeat": true
@@ -153,18 +159,18 @@ expression: descriptors
     "type": "logic.merge",
     "version": 1,
     "name": "Merge",
-    "description": "Combine items from the main and second inputs into one output.",
+    "description": "Combines items from two inputs.",
     "group": "logic",
     "icon": "merge",
     "inputs": [
-      "main",
-      "second"
+      "input_a",
+      "input_b"
     ],
     "params": [
       {
         "key": "mode",
-        "label": "Combine using",
-        "help": "Append keeps both lists in order. Match by position pairs items with the same index. Match by field pairs items with the same value in a field. When two items combine, the second input wins on fields with the same name.",
+        "label": "Mode",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -174,11 +180,11 @@ expression: descriptors
             },
             {
               "value": "position",
-              "label": "Match by position"
+              "label": "Combine by position"
             },
             {
-              "value": "matching",
-              "label": "Match by field"
+              "value": "match_field",
+              "label": "Combine by matching field"
             }
           ]
         },
@@ -189,20 +195,38 @@ expression: descriptors
         "show_when": null
       },
       {
-        "key": "field",
-        "label": "Match field",
-        "help": "Dot path of the field to match, such as order_id. Items where the field is missing or null do not match and pass through unchanged.",
+        "key": "match_field",
+        "label": "Matching field",
+        "help": "Dot path of the field to match across both inputs, such as id or user.id.",
         "kind": {
           "type": "text"
         },
         "required": true,
         "default": null,
         "expressions": false,
+        "once": true,
+        "show_when": {
+          "key": "mode",
+          "equals": [
+            "match_field"
+          ]
+        }
+      },
+      {
+        "key": "keep_unmatched",
+        "label": "Keep unmatched items",
+        "help": "Include items from either input that have no match in the other input.",
+        "kind": {
+          "type": "boolean"
+        },
+        "required": false,
+        "default": false,
+        "expressions": false,
         "once": false,
         "show_when": {
           "key": "mode",
           "equals": [
-            "matching"
+            "match_field"
           ]
         }
       }
@@ -213,27 +237,23 @@ expression: descriptors
     "type": "logic.set",
     "version": 1,
     "name": "Set",
-    "description": "Add, replace, remove, or keep only listed fields on each item.",
+    "description": "Adds, replaces, removes, or keeps only selected fields.",
     "group": "logic",
-    "icon": "pencil",
+    "icon": "sliders-horizontal",
     "inputs": [
       "main"
     ],
     "params": [
       {
         "key": "mode",
-        "label": "Operation",
-        "help": "Add or update keeps other fields. Replace builds a new item from the listed fields. Remove deletes the listed paths. Keep only copies the listed paths and drops the rest.",
+        "label": "Mode",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
             {
-              "value": "add",
-              "label": "Add or update fields"
-            },
-            {
-              "value": "replace",
-              "label": "Replace the item with these fields"
+              "value": "set",
+              "label": "Add or replace fields"
             },
             {
               "value": "remove",
@@ -241,12 +261,12 @@ expression: descriptors
             },
             {
               "value": "keep",
-              "label": "Keep only these fields"
+              "label": "Keep only fields"
             }
           ]
         },
         "required": false,
-        "default": "add",
+        "default": "set",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -254,31 +274,31 @@ expression: descriptors
       {
         "key": "fields",
         "label": "Fields",
-        "help": "List each field path. Nested paths use dots, such as order.customer.name.",
+        "help": null,
         "kind": {
           "type": "list",
           "value": [
             {
               "key": "path",
               "label": "Field path",
-              "help": "The field path on each item, such as name or customer.email. Add, replace, and remove use this path; keep copies what it finds there.",
+              "help": "Dot path such as user.name. Prototype keys are blocked.",
               "kind": {
                 "type": "text"
               },
               "required": true,
               "default": null,
-              "expressions": false,
+              "expressions": true,
               "once": false,
               "show_when": null
             },
             {
               "key": "value",
               "label": "Value",
-              "help": "The value to set. It can be any JSON value, and expressions keep their type. Not used by remove or keep.",
+              "help": null,
               "kind": {
                 "type": "json"
               },
-              "required": false,
+              "required": true,
               "default": null,
               "expressions": true,
               "once": false,
@@ -286,11 +306,50 @@ expression: descriptors
             }
           ]
         },
-        "required": true,
-        "default": null,
+        "required": false,
+        "default": [],
         "expressions": false,
         "once": false,
-        "show_when": null
+        "show_when": {
+          "key": "mode",
+          "equals": [
+            "set"
+          ]
+        }
+      },
+      {
+        "key": "paths",
+        "label": "Field paths",
+        "help": null,
+        "kind": {
+          "type": "list",
+          "value": [
+            {
+              "key": "path",
+              "label": "Field path",
+              "help": "Dot path such as user.password. Prototype keys are blocked.",
+              "kind": {
+                "type": "text"
+              },
+              "required": true,
+              "default": null,
+              "expressions": true,
+              "once": false,
+              "show_when": null
+            }
+          ]
+        },
+        "required": false,
+        "default": [],
+        "expressions": false,
+        "once": false,
+        "show_when": {
+          "key": "mode",
+          "equals": [
+            "remove",
+            "keep"
+          ]
+        }
       }
     ],
     "safe_to_repeat": true
@@ -299,7 +358,7 @@ expression: descriptors
     "type": "logic.stop",
     "version": 1,
     "name": "Stop with error",
-    "description": "Stop the run with a custom error message.",
+    "description": "Stops the workflow run with a custom error message.",
     "group": "logic",
     "icon": "octagon-x",
     "inputs": [
@@ -308,15 +367,15 @@ expression: descriptors
     "params": [
       {
         "key": "message",
-        "label": "Message",
-        "help": "Error message shown for the run. Expressions are allowed and use the first input item. The error is never retried.",
+        "label": "Error message",
+        "help": null,
         "kind": {
-          "type": "long_text"
+          "type": "text"
         },
         "required": true,
-        "default": "Stopped by the workflow.",
+        "default": "Stopped by workflow.",
         "expressions": true,
-        "once": true,
+        "once": false,
         "show_when": null
       }
     ],
@@ -326,7 +385,7 @@ expression: descriptors
     "type": "logic.switch",
     "version": 1,
     "name": "Switch",
-    "description": "Send each item to the named outputs of matching rules.",
+    "description": "Routes items to named outputs based on ordered rules.",
     "group": "logic",
     "icon": "split",
     "inputs": [
@@ -335,8 +394,8 @@ expression: descriptors
     "params": [
       {
         "key": "mode",
-        "label": "Matching",
-        "help": "Use the first rule that matches, or send each item to every rule that matches.",
+        "label": "Send to",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -359,14 +418,14 @@ expression: descriptors
       {
         "key": "rules",
         "label": "Rules",
-        "help": "Rules are checked from top to bottom. Items that match no rule go to the fallback output.",
+        "help": null,
         "kind": {
           "type": "list",
           "value": [
             {
               "key": "name",
               "label": "Output name",
-              "help": "Name of the output for this rule. It appears on the step and in connections, so keep it short and unique.",
+              "help": "Unique output port name. Cannot be \"fallback\" or \"error\" or contain expressions.",
               "kind": {
                 "type": "text"
               },
@@ -377,32 +436,53 @@ expression: descriptors
               "show_when": null
             },
             {
-              "key": "mode",
-              "label": "Match using",
+              "key": "check",
+              "label": "Check",
               "help": null,
               "kind": {
                 "type": "select",
                 "value": [
                   {
-                    "value": "expression",
-                    "label": "Expression"
-                  },
-                  {
                     "value": "conditions",
                     "label": "Conditions"
+                  },
+                  {
+                    "value": "expression",
+                    "label": "Expression"
                   }
                 ]
               },
               "required": false,
-              "default": "expression",
+              "default": "conditions",
               "expressions": false,
               "once": false,
               "show_when": null
             },
             {
+              "key": "conditions",
+              "label": "Conditions",
+              "help": null,
+              "kind": {
+                "type": "conditions"
+              },
+              "required": false,
+              "default": {
+                "conditions": [],
+                "match": "all"
+              },
+              "expressions": true,
+              "once": false,
+              "show_when": {
+                "key": "check",
+                "equals": [
+                  "conditions"
+                ]
+              }
+            },
+            {
               "key": "condition",
               "label": "Expression",
-              "help": "One expression that returns true or false, such as {{ $json.status === 'open' }}.",
+              "help": "An expression that returns true or false.",
               "kind": {
                 "type": "text"
               },
@@ -411,34 +491,16 @@ expression: descriptors
               "expressions": true,
               "once": false,
               "show_when": {
-                "key": "mode",
+                "key": "check",
                 "equals": [
                   "expression"
-                ]
-              }
-            },
-            {
-              "key": "conditions",
-              "label": "Conditions",
-              "help": "All or any of these conditions must be true.",
-              "kind": {
-                "type": "conditions"
-              },
-              "required": true,
-              "default": null,
-              "expressions": true,
-              "once": false,
-              "show_when": {
-                "key": "mode",
-                "equals": [
-                  "conditions"
                 ]
               }
             }
           ]
         },
-        "required": true,
-        "default": null,
+        "required": false,
+        "default": [],
         "expressions": false,
         "once": false,
         "show_when": null
@@ -449,8 +511,8 @@ expression: descriptors
   {
     "type": "trigger.chat",
     "version": 1,
-    "name": "Chat",
-    "description": "Start a run when a visitor sends a message on the chat page.",
+    "name": "Chat trigger",
+    "description": "Starts a workflow when a visitor sends a message on a chat page.",
     "group": "trigger",
     "icon": "message-circle",
     "inputs": [],
@@ -458,12 +520,25 @@ expression: descriptors
       {
         "key": "path",
         "label": "Path",
-        "help": "Part of the URL after /chat/. It is already filled with a random value; keep it hard to guess, or replace it with a readable path.",
+        "help": "Unique URL segment for /chat/<path>. Generated randomly when a trigger is created; use letters, numbers, hyphens, or underscores.",
         "kind": {
           "type": "text"
         },
         "required": true,
         "default": null,
+        "expressions": false,
+        "once": true,
+        "show_when": null
+      },
+      {
+        "key": "title",
+        "label": "Title",
+        "help": null,
+        "kind": {
+          "type": "text"
+        },
+        "required": false,
+        "default": "Chat",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -471,12 +546,12 @@ expression: descriptors
       {
         "key": "welcome_message",
         "label": "Welcome message",
-        "help": "First message shown to visitors when they open the chat.",
+        "help": null,
         "kind": {
           "type": "long_text"
         },
         "required": false,
-        "default": "Hi! How can I help?",
+        "default": "",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -484,7 +559,7 @@ expression: descriptors
       {
         "key": "access",
         "label": "Access",
-        "help": "Public lets anyone with the link chat. A shared password asks visitors for a password first.",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -505,12 +580,12 @@ expression: descriptors
         "show_when": null
       },
       {
-        "key": "password_credential",
-        "label": "Shared password",
-        "help": "Create a bearer credential whose token is the shared password.",
+        "key": "access_credential",
+        "label": "Password credential",
+        "help": "Stores the shared password without putting a secret in the workflow file.",
         "kind": {
           "type": "credential",
-          "value": "bearer"
+          "value": "header"
         },
         "required": true,
         "default": null,
@@ -522,6 +597,19 @@ expression: descriptors
             "password"
           ]
         }
+      },
+      {
+        "key": "allowed_origins",
+        "label": "Allowed embed origins",
+        "help": "Comma-separated origins allowed to embed the chat widget.",
+        "kind": {
+          "type": "text"
+        },
+        "required": false,
+        "default": "",
+        "expressions": false,
+        "once": false,
+        "show_when": null
       }
     ],
     "safe_to_repeat": true
@@ -530,9 +618,9 @@ expression: descriptors
     "type": "trigger.error",
     "version": 1,
     "name": "Error trigger",
-    "description": "Start a run when another workflow fails.",
+    "description": "Starts a workflow when another workflow fails.",
     "group": "trigger",
-    "icon": "triangle-alert",
+    "icon": "circle-alert",
     "inputs": [],
     "params": [],
     "safe_to_repeat": true
@@ -540,34 +628,34 @@ expression: descriptors
   {
     "type": "trigger.form",
     "version": 1,
-    "name": "Form",
-    "description": "Start a run when a visitor submits a public form.",
+    "name": "Form trigger",
+    "description": "Starts a workflow when someone submits a public form.",
     "group": "trigger",
-    "icon": "clipboard-list",
+    "icon": "file-input",
     "inputs": [],
     "params": [
       {
         "key": "path",
         "label": "Path",
-        "help": "Part of the URL after /form/. It is already filled with a random value; keep it hard to guess, or replace it with a readable path.",
+        "help": "Unique URL segment for /form/<path>. Generated randomly when a trigger is created; use letters, numbers, hyphens, or underscores.",
         "kind": {
           "type": "text"
         },
         "required": true,
         "default": null,
         "expressions": false,
-        "once": false,
+        "once": true,
         "show_when": null
       },
       {
         "key": "title",
         "label": "Title",
-        "help": "Title shown at the top of the form page.",
+        "help": null,
         "kind": {
           "type": "text"
         },
         "required": true,
-        "default": "Form",
+        "default": "",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -575,12 +663,12 @@ expression: descriptors
       {
         "key": "description",
         "label": "Description",
-        "help": "Short text shown under the title.",
+        "help": null,
         "kind": {
           "type": "long_text"
         },
         "required": false,
-        "default": null,
+        "default": "",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -588,12 +676,12 @@ expression: descriptors
       {
         "key": "fields",
         "label": "Fields",
-        "help": "Fields shown on the form. Each field has a key used in the run data, a label, and a type.",
+        "help": null,
         "kind": {
           "type": "form_fields"
         },
         "required": true,
-        "default": null,
+        "default": [],
         "expressions": false,
         "once": false,
         "show_when": null
@@ -601,21 +689,21 @@ expression: descriptors
       {
         "key": "ending",
         "label": "After submitting",
-        "help": "What the visitor sees after submitting the form.",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
             {
               "value": "message",
-              "label": "Show a message"
+              "label": "Show message"
             },
             {
               "value": "redirect",
-              "label": "Redirect to a URL"
+              "label": "Redirect to URL"
             },
             {
               "value": "last_step",
-              "label": "Show the last step's output"
+              "label": "Last step output"
             }
           ]
         },
@@ -627,13 +715,13 @@ expression: descriptors
       },
       {
         "key": "ending_message",
-        "label": "Message",
-        "help": "Text shown after submitting.",
+        "label": "Confirmation message",
+        "help": null,
         "kind": {
           "type": "long_text"
         },
-        "required": true,
-        "default": "Thanks! Your response was received.",
+        "required": false,
+        "default": "Thank you. Your response has been recorded.",
         "expressions": false,
         "once": false,
         "show_when": {
@@ -644,9 +732,9 @@ expression: descriptors
         }
       },
       {
-        "key": "redirect_url",
+        "key": "ending_redirect_url",
         "label": "Redirect URL",
-        "help": "Full URL to send visitors to, starting with http:// or https://.",
+        "help": null,
         "kind": {
           "type": "text"
         },
@@ -668,7 +756,7 @@ expression: descriptors
     "type": "trigger.manual",
     "version": 1,
     "name": "Manual trigger",
-    "description": "Start a run by hand from the editor or the command line.",
+    "description": "Starts a workflow when you run it by hand.",
     "group": "trigger",
     "icon": "play",
     "inputs": [],
@@ -678,8 +766,8 @@ expression: descriptors
   {
     "type": "trigger.schedule",
     "version": 1,
-    "name": "Schedule",
-    "description": "Start a run on a repeating interval or a cron schedule.",
+    "name": "Schedule trigger",
+    "description": "Starts a workflow on an interval or cron schedule.",
     "group": "trigger",
     "icon": "clock",
     "inputs": [],
@@ -687,7 +775,7 @@ expression: descriptors
       {
         "key": "mode",
         "label": "Schedule type",
-        "help": "Run every fixed time interval, or at times described by a cron expression.",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -697,7 +785,7 @@ expression: descriptors
             },
             {
               "value": "cron",
-              "label": "Cron"
+              "label": "Cron expression"
             }
           ]
         },
@@ -710,7 +798,7 @@ expression: descriptors
       {
         "key": "interval",
         "label": "Interval",
-        "help": "Time between runs. For example, 3600000 milliseconds is one hour.",
+        "help": "How often to run, stored in whole milliseconds.",
         "kind": {
           "type": "duration"
         },
@@ -728,7 +816,7 @@ expression: descriptors
       {
         "key": "cron",
         "label": "Cron expression",
-        "help": "Five fields: minute hour day month weekday, in the workflow time zone. For example, 0 9 * * 1 runs at 09:00 on Mondays.",
+        "help": "Five-field cron expression evaluated in the workflow timezone.",
         "kind": {
           "type": "cron"
         },
@@ -744,19 +832,19 @@ expression: descriptors
         }
       },
       {
-        "key": "missed_runs",
-        "label": "Missed runs",
-        "help": "What to do with runs missed while the server was stopped. Skip them, or run the latest missed time once when it starts again.",
+        "key": "missed_run",
+        "label": "If a run is missed",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
             {
               "value": "skip",
-              "label": "Skip them"
+              "label": "Skip missed runs"
             },
             {
-              "value": "latest",
-              "label": "Run the latest missed one"
+              "value": "run_latest",
+              "label": "Run latest missed"
             }
           ]
         },
@@ -767,9 +855,9 @@ expression: descriptors
         "show_when": null
       },
       {
-        "key": "skip_if_running",
-        "label": "Skip while running",
-        "help": "Do not start a new run while the previous run of this workflow is still active.",
+        "key": "skip_if_active",
+        "label": "Skip if previous run is still active",
+        "help": null,
         "kind": {
           "type": "boolean"
         },
@@ -785,16 +873,16 @@ expression: descriptors
   {
     "type": "trigger.telegram",
     "version": 1,
-    "name": "Telegram",
-    "description": "Start a run when a Telegram bot receives a message.",
+    "name": "Telegram trigger",
+    "description": "Starts a workflow when a Telegram bot receives a message.",
     "group": "trigger",
     "icon": "send",
     "inputs": [],
     "params": [
       {
         "key": "credential",
-        "label": "Telegram credential",
-        "help": "Bot token stored as a Telegram credential.",
+        "label": "Telegram bot credential",
+        "help": null,
         "kind": {
           "type": "credential",
           "value": "telegram"
@@ -807,28 +895,13 @@ expression: descriptors
       },
       {
         "key": "allowed_chats",
-        "label": "Allowed chats",
-        "help": "Only messages from these chats start the workflow. Add at least one chat so strangers cannot run it.",
+        "label": "Allowed chat IDs",
+        "help": "Comma-separated chat IDs. Leave empty to allow messages from any chat.",
         "kind": {
-          "type": "list",
-          "value": [
-            {
-              "key": "chat_id",
-              "label": "Chat ID",
-              "help": "Numeric chat ID, such as 123456789 or -1001234567890. Send the bot a message to find it.",
-              "kind": {
-                "type": "text"
-              },
-              "required": true,
-              "default": null,
-              "expressions": false,
-              "once": false,
-              "show_when": null
-            }
-          ]
+          "type": "text"
         },
-        "required": true,
-        "default": null,
+        "required": false,
+        "default": "",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -836,27 +909,12 @@ expression: descriptors
       {
         "key": "commands",
         "label": "Commands",
-        "help": "Leave empty to react to every message. Otherwise only messages that begin with one of these commands start the workflow.",
+        "help": "Optional comma-separated commands, such as /start, /help.",
         "kind": {
-          "type": "list",
-          "value": [
-            {
-              "key": "command",
-              "label": "Command",
-              "help": "Command to listen for, such as /start.",
-              "kind": {
-                "type": "text"
-              },
-              "required": true,
-              "default": null,
-              "expressions": false,
-              "once": false,
-              "show_when": null
-            }
-          ]
+          "type": "text"
         },
         "required": false,
-        "default": null,
+        "default": "",
         "expressions": false,
         "once": false,
         "show_when": null
@@ -867,8 +925,8 @@ expression: descriptors
   {
     "type": "trigger.webhook",
     "version": 1,
-    "name": "Webhook",
-    "description": "Start a run from an HTTP request.",
+    "name": "Webhook trigger",
+    "description": "Starts a workflow when an HTTP request arrives.",
     "group": "trigger",
     "icon": "webhook",
     "inputs": [],
@@ -876,20 +934,20 @@ expression: descriptors
       {
         "key": "path",
         "label": "Path",
-        "help": "Part of the URL after /hook/. It is already filled with a random value; keep it hard to guess, or replace it with a readable path.",
+        "help": "Unique URL segment for /hook/<path>. Generated randomly when a trigger is created; use letters, numbers, hyphens, or underscores.",
         "kind": {
           "type": "text"
         },
         "required": true,
         "default": null,
         "expressions": false,
-        "once": false,
+        "once": true,
         "show_when": null
       },
       {
         "key": "method",
-        "label": "Method",
-        "help": "HTTP method the request must use.",
+        "label": "HTTP method",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -912,23 +970,19 @@ expression: descriptors
             {
               "value": "DELETE",
               "label": "DELETE"
-            },
-            {
-              "value": "HEAD",
-              "label": "HEAD"
             }
           ]
         },
-        "required": false,
+        "required": true,
         "default": "POST",
         "expressions": false,
         "once": false,
         "show_when": null
       },
       {
-        "key": "authentication",
+        "key": "auth",
         "label": "Authentication",
-        "help": "How the caller proves the request is genuine.",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -957,9 +1011,9 @@ expression: descriptors
         "show_when": null
       },
       {
-        "key": "basic_credential",
-        "label": "Basic credential",
-        "help": "The username and password clients must send with Basic auth.",
+        "key": "credential_basic",
+        "label": "Basic auth credential",
+        "help": null,
         "kind": {
           "type": "credential",
           "value": "basic"
@@ -969,16 +1023,16 @@ expression: descriptors
         "expressions": false,
         "once": false,
         "show_when": {
-          "key": "authentication",
+          "key": "auth",
           "equals": [
             "basic"
           ]
         }
       },
       {
-        "key": "header_credential",
-        "label": "Header credential",
-        "help": "Clients must send this header name and value with the request.",
+        "key": "credential_header",
+        "label": "Header token credential",
+        "help": null,
         "kind": {
           "type": "credential",
           "value": "header"
@@ -988,44 +1042,26 @@ expression: descriptors
         "expressions": false,
         "once": false,
         "show_when": {
-          "key": "authentication",
+          "key": "auth",
           "equals": [
             "header"
           ]
         }
       },
       {
-        "key": "hmac_credential",
-        "label": "Signing secret",
-        "help": "Create a bearer credential whose token is the shared secret used to sign the raw request body.",
+        "key": "credential_hmac",
+        "label": "HMAC secret credential",
+        "help": "The header name holds the signature header and the value holds the shared secret.",
         "kind": {
           "type": "credential",
-          "value": "bearer"
+          "value": "header"
         },
         "required": true,
         "default": null,
         "expressions": false,
         "once": false,
         "show_when": {
-          "key": "authentication",
-          "equals": [
-            "hmac"
-          ]
-        }
-      },
-      {
-        "key": "hmac_header",
-        "label": "Signature header",
-        "help": "Request header that carries the hex HMAC signature.",
-        "kind": {
-          "type": "text"
-        },
-        "required": true,
-        "default": "X-Signature",
-        "expressions": false,
-        "once": false,
-        "show_when": {
-          "key": "authentication",
+          "key": "auth",
           "equals": [
             "hmac"
           ]
@@ -1033,8 +1069,8 @@ expression: descriptors
       },
       {
         "key": "response_mode",
-        "label": "Response",
-        "help": "Immediate replies right away, last_step replies with the last step's output, and respond_step waits for a Respond step.",
+        "label": "Response mode",
+        "help": null,
         "kind": {
           "type": "select",
           "value": [
@@ -1044,7 +1080,7 @@ expression: descriptors
             },
             {
               "value": "last_step",
-              "label": "Last step output"
+              "label": "Last step"
             },
             {
               "value": "respond_step",
@@ -1064,8 +1100,8 @@ expression: descriptors
   {
     "type": "trigger.workflow_call",
     "version": 1,
-    "name": "Workflow call",
-    "description": "Start a run when another workflow calls this one.",
+    "name": "Workflow call trigger",
+    "description": "Starts a workflow when another workflow calls it.",
     "group": "trigger",
     "icon": "workflow",
     "inputs": [],
