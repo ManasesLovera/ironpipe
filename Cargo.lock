@@ -1703,6 +1703,7 @@ name = "ironpipe-ai"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "eventsource-stream",
  "futures-util",
  "ironpipe-core",
