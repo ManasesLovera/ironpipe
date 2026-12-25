@@ -210,6 +210,14 @@ async fn manual_run_validates_trigger_target_and_workflow() {
         bad_trigger.json["error"]["issues"][0]["path"],
         json!("trigger_node")
     );
+    assert_eq!(
+        bad_trigger.json["error"]["message"],
+        json!("The step set is not a trigger.")
+    );
+    assert_eq!(
+        bad_trigger.json["error"]["issues"][0]["message"],
+        bad_trigger.json["error"]["message"]
+    );
 
     let unknown_trigger = app
         .call(Method::POST, &path)
@@ -234,6 +242,10 @@ async fn manual_run_validates_trigger_target_and_workflow() {
         unknown_target.json["error"]["issues"][0]["path"],
         json!("target_node")
     );
+    assert_eq!(
+        unknown_target.json["error"]["message"],
+        json!("The step nope does not exist.")
+    );
 
     let plain = WorkflowBuilder::new("Plain")
         .spec(NodeSpec::new("start", "trigger.manual"))
@@ -252,6 +264,10 @@ async fn manual_run_validates_trigger_target_and_workflow() {
     assert_eq!(
         unreachable.json["error"]["issues"][0]["path"],
         json!("target_node")
+    );
+    assert_eq!(
+        unreachable.json["error"]["message"],
+        unreachable.json["error"]["issues"][0]["message"]
     );
 
     let missing = app
@@ -773,6 +789,66 @@ async fn retry_current_uses_the_current_published_version() {
         .await;
     assert_eq!(unpublished.status, StatusCode::CONFLICT);
     assert_eq!(unpublished.error_code(), "not_published");
+}
+
+#[tokio::test]
+async fn retry_current_with_missing_trigger_reports_trigger_field() {
+    let app = TestApp::new().await;
+    let cookie = app.setup().await;
+    let workflow_id = app
+        .seed_workflow(set_workflow("Retry trigger", "x {{ $json.message }}"))
+        .await;
+    let original = start_manual(
+        &app,
+        &cookie,
+        &workflow_id.to_string(),
+        json!({ "input": [{ "json": { "message": "value" } }] }),
+    )
+    .await;
+    app.wait_terminal(original).await;
+
+    // The current draft renamed the trigger step.
+    let workflow = app.store.get_workflow(workflow_id).await.unwrap().unwrap();
+    let renamed = WorkflowBuilder::new("Retry trigger")
+        .spec(NodeSpec::new("other", "trigger.manual"))
+        .spec(NodeSpec::new("set", "logic.set").with_params(json!({
+            "mode": "add_replace",
+            "fields": [{ "path": "greeting", "type": "string", "value": "x" }]
+        })))
+        .edge("other", "set")
+        .build();
+    app.store
+        .save_draft(workflow_id, workflow.revision, renamed, app.clock.now())
+        .await
+        .unwrap();
+
+    let retry = app
+        .call(Method::POST, &format!("/api/runs/{original}/retry"))
+        .session(&cookie)
+        .json(json!({ "version": "current" }))
+        .send()
+        .await;
+    assert_eq!(
+        retry.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        retry.text
+    );
+    assert_eq!(retry.error_code(), "validation_failed");
+    assert_eq!(
+        retry.json["error"]["issues"][0]["path"],
+        json!("trigger_node")
+    );
+    assert!(
+        retry.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("trigger step start")
+    );
+    assert_eq!(
+        retry.json["error"]["message"],
+        retry.json["error"]["issues"][0]["message"]
+    );
 }
 
 #[tokio::test]

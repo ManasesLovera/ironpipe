@@ -118,9 +118,14 @@ async fn build_scope(
             let items = match node_id {
                 Some(node) => {
                     if definition.node(node).is_none() {
-                        return Err(ApiError::field(
-                            "node_id",
-                            format!("The step {node} is not in this run's workflow."),
+                        let message = format!("The step {node} is not in this run's workflow.");
+                        return Err(ApiError::validation(
+                            message.clone(),
+                            vec![ironpipe_core::Issue {
+                                path: "node_id".to_owned(),
+                                node_id: Some(node.to_owned()),
+                                message,
+                            }],
                         ));
                     }
                     stored
@@ -194,6 +199,13 @@ async fn import_curl_command(
 ) -> Result<Json<CurlImportResponse>, ApiError> {
     match ironpipe_nodes::import_curl(&request.command) {
         Ok(params) => Ok(Json(CurlImportResponse { params })),
-        Err(error) => Err(ApiError::field("command", error.message)),
+        Err(error) => Err(ApiError::validation(
+            error.message.clone(),
+            vec![ironpipe_core::Issue {
+                path: "command".to_owned(),
+                node_id: None,
+                message: error.message,
+            }],
+        )),
     }
 }

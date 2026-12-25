@@ -154,6 +154,18 @@ async fn expression_preview_resolves_against_run_data() {
         unknown_node.json["error"]["issues"][0]["path"],
         json!("node_id")
     );
+    assert_eq!(
+        unknown_node.json["error"]["message"],
+        json!("The step nope is not in this run's workflow.")
+    );
+    assert_eq!(
+        unknown_node.json["error"]["issues"][0]["message"],
+        unknown_node.json["error"]["message"]
+    );
+    assert_eq!(
+        unknown_node.json["error"]["issues"][0]["node_id"],
+        json!("nope")
+    );
 
     let missing_run = post_json(
         &app,
@@ -297,10 +309,30 @@ async fn curl_import_returns_http_step_params_and_safe_errors() {
     assert_eq!(no_url.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(no_url.error_code(), "validation_failed");
     assert_eq!(no_url.json["error"]["issues"][0]["path"], json!("command"));
+    assert_eq!(
+        no_url.json["error"]["message"],
+        no_url.json["error"]["issues"][0]["message"]
+    );
+    assert!(
+        no_url.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no URL")
+    );
 
     let empty = post_json(&app, &cookie, "/api/import/curl", json!({})).await;
     assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(empty.json["error"]["issues"][0]["path"], json!("command"));
+    assert_eq!(
+        empty.json["error"]["message"],
+        empty.json["error"]["issues"][0]["message"]
+    );
+    assert!(
+        empty.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("cURL command")
+    );
 
     // Credentials are refused and never echoed back in the message.
     let secret = "secret-token-should-not-appear";
@@ -313,5 +345,15 @@ async fn curl_import_returns_http_step_params_and_safe_errors() {
     .await;
     assert_eq!(credential.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(credential.error_code(), "validation_failed");
+    assert_eq!(
+        credential.json["error"]["message"],
+        credential.json["error"]["issues"][0]["message"]
+    );
+    assert!(
+        credential.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("authentication header")
+    );
     assert!(!credential.text.contains(secret));
 }

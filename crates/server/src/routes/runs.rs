@@ -151,20 +151,30 @@ fn parse_workflow_id(raw: &str) -> Result<WorkflowId, ApiError> {
     raw.parse().map_err(|_| ApiError::not_found("workflow"))
 }
 
-fn engine_error(error: EngineError, field: Option<&str>) -> ApiError {
+/// A single-field validation error whose top-level message names the problem.
+fn field_error(path: &str, node_id: Option<&str>, message: impl Into<String>) -> ApiError {
+    let message = message.into();
+    ApiError::validation(
+        message.clone(),
+        vec![Issue {
+            path: path.to_owned(),
+            node_id: node_id.map(str::to_owned),
+            message,
+        }],
+    )
+}
+
+fn engine_error(error: EngineError) -> ApiError {
     match error {
         EngineError::NotFound(_) => ApiError::not_found("run"),
         EngineError::Invalid { message, issues } => {
             if issues.is_empty() {
-                let path = field.unwrap_or("trigger_node");
-                ApiError::validation(
-                    message.clone(),
-                    vec![Issue {
-                        path: path.to_owned(),
-                        node_id: None,
-                        message,
-                    }],
-                )
+                let path = if message.contains("target") || message.contains("cannot be reached") {
+                    "target_node"
+                } else {
+                    "trigger_node"
+                };
+                field_error(path, None, message)
             } else {
                 ApiError::validation(message, issues)
             }
@@ -209,20 +219,23 @@ fn validate_trigger(
     match trigger_node {
         Some(id) => {
             let Some(spec) = definition.node(&id) else {
-                return Err(ApiError::field(
+                return Err(field_error(
                     "trigger_node",
+                    Some(&id),
                     format!("The step {id} does not exist."),
                 ));
             };
             let Some(node) = state.registry().get(&spec.node_type, spec.type_version) else {
-                return Err(ApiError::field(
+                return Err(field_error(
                     "trigger_node",
+                    Some(&id),
                     format!("The step {id} has an unknown type."),
                 ));
             };
             if node.descriptor().group != NodeGroup::Trigger {
-                return Err(ApiError::field(
+                return Err(field_error(
                     "trigger_node",
+                    Some(&id),
                     format!("The step {id} is not a trigger."),
                 ));
             }
@@ -259,8 +272,9 @@ async fn run_workflow(
     if let Some(target) = &request.target_node
         && definition.node(target).is_none()
     {
-        return Err(ApiError::field(
+        return Err(field_error(
             "target_node",
+            Some(target),
             format!("The step {target} does not exist."),
         ));
     }
@@ -283,7 +297,7 @@ async fn run_workflow(
         .engine()
         .start(run_request)
         .await
-        .map_err(|error| engine_error(error, Some("target_node")))?;
+        .map_err(engine_error)?;
     Ok((StatusCode::ACCEPTED, Json(RunStarted { run_id })))
 }
 
@@ -454,7 +468,7 @@ async fn cancel_run(
         .map_err(|error| match error {
             EngineError::NotFound(_) => ApiError::not_found("run"),
             EngineError::Conflict(message) => ApiError::conflict("conflict", message),
-            other => engine_error(other, None),
+            other => engine_error(other),
         })?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -525,6 +539,6 @@ async fn retry_run(
         .engine()
         .start(run_request)
         .await
-        .map_err(|error| engine_error(error, Some("target_node")))?;
+        .map_err(engine_error)?;
     Ok((StatusCode::ACCEPTED, Json(RunStarted { run_id: new_id })))
 }
