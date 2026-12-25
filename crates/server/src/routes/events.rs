@@ -16,6 +16,7 @@ use axum::{
 };
 use futures_util::{Stream, stream};
 use ironpipe_core::{RunEvent, RunEventKind, RunId, RunLauncher, broadcast};
+use tokio_util::sync::CancellationToken;
 
 use crate::{error::ApiError, state::AppState};
 
@@ -146,6 +147,7 @@ struct Live {
     last_event_id: u64,
     closing: bool,
     pending: Option<Bytes>,
+    shutdown: CancellationToken,
 }
 
 fn live_stream(
@@ -156,6 +158,7 @@ fn live_stream(
     snapshot: Bytes,
 ) -> impl Stream<Item = Result<Bytes, Infallible>> + Send + 'static {
     let now = tokio::time::Instant::now();
+    let shutdown = state.shutdown_signal();
     let live = Live {
         receiver,
         interval: {
@@ -168,6 +171,7 @@ fn live_stream(
         last_event_id,
         closing: false,
         pending: Some(snapshot),
+        shutdown,
     };
     stream::unfold(live, |mut live| async move {
         loop {
@@ -178,6 +182,8 @@ fn live_stream(
                 return None;
             }
             let received = tokio::select! {
+                biased;
+                () = live.shutdown.cancelled() => return None,
                 received = live.receiver.recv() => Some(received),
                 _ = live.interval.tick() => None,
             };
