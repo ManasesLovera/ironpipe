@@ -83,7 +83,10 @@ async fn serve(args: &ServeArgs) -> Result<(), Box<dyn Error>> {
     let state = AppState::open(config).await?;
 
     let bound = listener.local_addr()?;
-    output::stderr_line(format!("ironpipe is listening on http://{bound}"));
+    let public_url = state.config().public_url.as_str().trim_end_matches('/');
+    output::stderr_line(format!(
+        "ironpipe is listening on http://{bound} (open {public_url})"
+    ));
     tracing::info!(address = %bound, "server listening");
     if let Some(code) = state.setup_code() {
         output::stderr_line(format!("Setup code: {code}"));

@@ -37,7 +37,9 @@ export default defineConfig({
     dedupe: ["preact"],
   },
   server: {
-    // The Origin header must match the server's, so keep the browser's Host.
+    // `just dev` starts the server with this public URL, so its Origin check accepts Vite writes.
+    port: 5173,
+    strictPort: true,
     proxy: Object.fromEntries(
       ["/api", "/healthz", "/hook", "/hook-test", "/form", "/chat", "/resume"].map(
         (path) => [`^${path}(/|$|\\?)`, server],

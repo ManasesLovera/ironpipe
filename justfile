@@ -13,7 +13,8 @@ dev: install
     #!/usr/bin/env bash
     set -euo pipefail
     trap 'kill 0' EXIT
-    cargo run -p ironpipe-cli -- serve &
+    # The browser talks to Vite on 5173, so its Origin must be the server public URL.
+    cargo run -p ironpipe-cli -- serve --public-url http://localhost:5173 &
     bun run --bun --filter web dev
 
 # Build the editor, then the binary that embeds it
