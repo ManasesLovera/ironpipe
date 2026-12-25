@@ -73,18 +73,18 @@ pub(crate) fn run(args: ValidateArgs) -> ExitCode {
         if let Err(error) = output::write_stdout(&format!(
             "Valid workflow {name:?} ({steps} step{plural}).\n"
         )) {
-            eprintln!("error: could not write the result: {error}");
+            output::stderr_line(format!("error: could not write the result: {error}"));
             return ExitCode::from(EXIT_LOCAL_ERROR);
         }
     }
     for warning in &warnings {
-        eprintln!("warning: {}: {}", warning.path, warning.message);
+        output::stderr_line(format!("warning: {}: {}", warning.path, warning.message));
     }
     for issue in &errors {
         if issue.path == "." || issue.path.is_empty() {
-            eprintln!("error: {}", issue.message);
+            output::stderr_line(format!("error: {}", issue.message));
         } else {
-            eprintln!("error: {}: {}", issue.path, issue.message);
+            output::stderr_line(format!("error: {}: {}", issue.path, issue.message));
         }
     }
     ExitCode::from(exit)
@@ -95,12 +95,12 @@ fn write_json(document: &ValidateOutput, exit: u8) -> ExitCode {
         Ok(text) => match output::write_stdout(&text) {
             Ok(()) => ExitCode::from(exit),
             Err(error) => {
-                eprintln!("error: could not write the result: {error}");
+                output::stderr_line(format!("error: could not write the result: {error}"));
                 ExitCode::from(EXIT_LOCAL_ERROR)
             }
         },
         Err(message) => {
-            eprintln!("error: {message}");
+            output::stderr_line(format!("error: {message}"));
             ExitCode::from(EXIT_LOCAL_ERROR)
         }
     }

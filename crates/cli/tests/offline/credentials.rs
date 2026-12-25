@@ -281,3 +281,86 @@ async fn timeout_override_stops_a_slow_run_with_exit_1() {
             .contains("200 ms")
     );
 }
+
+#[test]
+fn malformed_credentials_files_never_print_values() {
+    let dir = tempdir().unwrap();
+    let example = crate::support::example("hello.json");
+    let example = example.to_str().unwrap();
+    let cases = [
+        (r#"{"api":"sk-SECRET123"}"#, "sk-SECRET123"),
+        (
+            r#"{"api":{"type":"bearer","fields":{"token":987654321}}}"#,
+            "987654321",
+        ),
+    ];
+    for (index, (content, secret)) in cases.iter().enumerate() {
+        let name = format!("bad-{index}.json");
+        let path = write_text(&dir, &name, content);
+        for json in [true, false] {
+            let mut args = vec![
+                "run".to_owned(),
+                example.to_owned(),
+                "--credentials".to_owned(),
+                path.to_string_lossy().into_owned(),
+            ];
+            if json {
+                args.push("--json".to_owned());
+            }
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let out = crate::support::run_args(&args);
+            assert_eq!(code(&out), 4, "{}", stderr_text(&out));
+            let combined = format!("{}{}", stdout_text(&out), stderr_text(&out));
+            assert!(
+                !combined.contains(secret),
+                "the error printed the secret {secret:?}: {combined}"
+            );
+            assert!(combined.contains("line 1"), "{combined}");
+            if json {
+                let value = parse_json(&out);
+                assert_eq!(value["error"]["code"], "credentials_error");
+                assert!(
+                    value["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("with text values for fields")
+                );
+            } else {
+                assert!(stderr_text(&out).contains("with text values for fields"));
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_environment_does_not_crash_or_print_values() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let example = crate::support::example("hello.json");
+    let example = example.to_str().unwrap();
+    let bad = OsString::from_vec(vec![0xff, 0xfe]);
+
+    let out = crate::support::command()
+        .env("UNRELATED_BAD", &bad)
+        .args(["run", example, "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(code(&out), 0, "{}", stderr_text(&out));
+    assert_eq!(parse_json(&out)["run"]["status"], "success");
+
+    let out = crate::support::command()
+        .env("IRONPIPE_CREDENTIAL_API_TYPE", &bad)
+        .args(["run", example, "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(code(&out), 4, "{}", stderr_text(&out));
+    let value = parse_json(&out);
+    assert_eq!(value["status"], "error");
+    assert_eq!(value["exit_code"], 4);
+    assert_eq!(value["error"]["code"], "credentials_error");
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(message.contains("IRONPIPE_CREDENTIAL_API_TYPE"));
+    assert!(message.contains("not valid UTF-8"));
+}

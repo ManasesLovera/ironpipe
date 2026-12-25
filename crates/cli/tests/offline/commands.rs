@@ -241,3 +241,34 @@ fn nodes_lists_descriptors_json_and_human() {
     assert!(text.contains("action.http@1"));
     assert!(text.contains("logic.set@1"));
 }
+
+#[cfg(unix)]
+#[test]
+fn unwritable_stderr_does_not_panic() {
+    use std::fs::OpenOptions;
+    use std::process::{Command, Stdio};
+
+    let example = example("hello.json");
+    let Ok(full) = OpenOptions::new().write(true).open("/dev/full") else {
+        return;
+    };
+    let out = Command::new(crate::support::binary())
+        .env_clear()
+        .args(["run", example.to_str().unwrap(), "--json"])
+        .stderr(Stdio::from(full))
+        .output()
+        .unwrap();
+    assert_eq!(code(&out), 0, "{}", stderr_text(&out));
+    assert_eq!(parse_json(&out)["run"]["status"], "success");
+
+    let dir = tempdir().unwrap();
+    let bad = write_text(&dir, "bad.json", "{");
+    let full = OpenOptions::new().write(true).open("/dev/full").unwrap();
+    let out = Command::new(crate::support::binary())
+        .env_clear()
+        .args(["run", bad.to_str().unwrap()])
+        .stderr(Stdio::from(full))
+        .output()
+        .unwrap();
+    assert_eq!(code(&out), 3);
+}

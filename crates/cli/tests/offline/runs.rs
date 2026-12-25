@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use tempfile::tempdir;
 
 use crate::support::{
-    assert_keys, code, example, parse_json, run_args, run_in, stderr_text, stdout_text, workflow,
-    write_json, write_text,
+    assert_keys, code, example, manual, parse_json, run_args, run_in, stderr_text, stdout_text,
+    workflow, write_json, write_text,
 };
 
 #[test]
@@ -572,4 +572,72 @@ fn save_runs_none_still_reports_steps_from_events() {
     assert_eq!(value["run"]["status"], "success");
     assert_eq!(value["run"]["steps"].as_array().unwrap().len(), 2);
     assert_eq!(value["run"]["output"][0]["ok"], "yes");
+}
+
+#[test]
+fn steps_expression_and_script_work_with_several_finished_steps() {
+    let dir = tempdir().unwrap();
+    let set = json!({
+        "id": "a", "type": "logic.set", "type_version": 1, "name": "A",
+        "params": { "fields": [{ "path": "x", "type": "string", "value": "one" }] }
+    });
+    let edges = vec![
+        json!({ "from": "start", "to": "a" }),
+        json!({ "from": "a", "to": "b" }),
+    ];
+
+    let expression = write_json(
+        &dir,
+        "steps-expression.json",
+        &workflow(
+            "Steps expression",
+            vec![
+                manual("start"),
+                set.clone(),
+                json!({
+                    "id": "b", "type": "logic.set", "type_version": 1, "name": "B",
+                    "params": { "fields": [{
+                        "path": "seen", "type": "string",
+                        "value": "{{ $steps.a.json.x }}"
+                    }] }
+                }),
+            ],
+            edges.clone(),
+        ),
+    );
+    let out = run_args(&["run", expression.to_str().unwrap(), "--json"]);
+    assert_eq!(code(&out), 0, "{}", stderr_text(&out));
+    let value = parse_json(&out);
+    assert_eq!(value["run"]["status"], "success");
+    assert_eq!(value["run"]["output"][0]["seen"], "one");
+    let steps = value["run"]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3);
+    assert!(steps.iter().all(|step| step["status"] == "success"));
+
+    let script = write_json(
+        &dir,
+        "steps-script.json",
+        &workflow(
+            "Steps script",
+            vec![
+                manual("start"),
+                set,
+                json!({
+                    "id": "b", "type": "action.script", "type_version": 1, "name": "B",
+                    "params": {
+                        "mode": "all",
+                        "code": "return { seen: $steps.a.json.x, keys: Object.keys($steps).sort() };"
+                    }
+                }),
+            ],
+            edges,
+        ),
+    );
+    let out = run_args(&["run", script.to_str().unwrap(), "--json"]);
+    assert_eq!(code(&out), 0, "{}", stderr_text(&out));
+    let value = parse_json(&out);
+    assert_eq!(value["run"]["status"], "success");
+    assert_eq!(value["run"]["output"][0]["seen"], "one");
+    assert_eq!(value["run"]["output"][0]["keys"], json!(["a", "start"]));
+    assert_eq!(value["run"]["steps"].as_array().unwrap().len(), 3);
 }

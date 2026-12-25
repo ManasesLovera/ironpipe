@@ -37,14 +37,14 @@ pub(crate) fn run(args: NodesArgs) -> ExitCode {
         let text = match output::json_document(&document) {
             Ok(text) => text,
             Err(message) => {
-                eprintln!("error: {message}");
+                output::stderr_line(format!("error: {message}"));
                 return ExitCode::from(EXIT_LOCAL_ERROR);
             }
         };
         return match output::write_stdout(&text) {
             Ok(()) => ExitCode::from(EXIT_SUCCESS),
             Err(error) => {
-                eprintln!("error: could not write the result: {error}");
+                output::stderr_line(format!("error: could not write the result: {error}"));
                 ExitCode::from(EXIT_LOCAL_ERROR)
             }
         };
@@ -66,7 +66,7 @@ pub(crate) fn run(args: NodesArgs) -> ExitCode {
     match output::write_stdout(&text) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(error) => {
-            eprintln!("error: could not write the result: {error}");
+            output::stderr_line(format!("error: could not write the result: {error}"));
             ExitCode::from(EXIT_LOCAL_ERROR)
         }
     }

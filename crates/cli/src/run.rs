@@ -5,16 +5,17 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use ironpipe_core::testkit::MemoryStore;
 use ironpipe_core::{
     Clock, Credential, CredentialError, CredentialId, CredentialResolver, EngineError, Issue, Item,
-    LogLevel, NodeGroup, NodeRegistry, NodeSpec, RunEvent, RunEventKind, RunHandle, RunLauncher,
-    RunMode, RunRequest, RunResult, RunStatus, Scope, ScriptEngine, ScriptError, ScriptOutput,
-    Secret, StepStatus, SystemClock, Workflow, WorkflowId, async_trait, store::Store,
+    LogLevel, NodeGroup, NodeRegistry, NodeSpec, RunEvent, RunEventKind, RunHandle, RunId,
+    RunLauncher, RunMode, RunRequest, RunResult, RunStatus, SaveRuns, ScriptEngine, Secret,
+    StepStatus, SystemClock, Workflow, WorkflowId, async_trait,
+    store::{RunState, Store},
     validate as validate_workflow,
 };
 use ironpipe_engine::{Engine, EngineConfig, EngineDeps};
@@ -22,7 +23,7 @@ use ironpipe_script::QuickJsEngine;
 use ironpipe_store::SqliteStore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::{
     args::RunArgs,
@@ -39,6 +40,48 @@ const CREDENTIAL_ENV_PREFIX: &str = "IRONPIPE_CREDENTIAL_";
 /// Environment variable holding a credentials file path.
 const CREDENTIALS_FILE_ENV: &str = "IRONPIPE_CREDENTIALS_FILE";
 
+/// Listens for Ctrl+C. On Unix the OS handler is installed when this is created.
+struct Interrupt {
+    #[cfg(unix)]
+    signal: tokio::signal::unix::Signal,
+    #[cfg(not(unix))]
+    ctrl_c: std::pin::Pin<Box<dyn std::future::Future<Output = std::io::Result<()>> + Send>>,
+}
+
+impl Interrupt {
+    fn new() -> std::io::Result<Self> {
+        #[cfg(unix)]
+        {
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+                .map(|signal| Self { signal })
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Self {
+                ctrl_c: Box::pin(tokio::signal::ctrl_c()),
+            })
+        }
+    }
+
+    async fn wait(&mut self) {
+        #[cfg(unix)]
+        {
+            let _ = self.signal.recv().await;
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (&mut self.ctrl_c).await;
+        }
+    }
+}
+
+async fn wait_interrupt(interrupt: &mut Option<Interrupt>) {
+    match interrupt {
+        Some(interrupt) => interrupt.wait().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Runs `ironpipe run`.
 pub(crate) fn run(args: RunArgs) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -47,7 +90,7 @@ pub(crate) fn run(args: RunArgs) -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("error: could not start the async runtime: {error}");
+            output::stderr_line(format!("error: could not start the async runtime: {error}"));
             return ExitCode::from(EXIT_LOCAL_ERROR);
         }
     };
@@ -56,6 +99,13 @@ pub(crate) fn run(args: RunArgs) -> ExitCode {
 
 /// Validates the file and starts the engine on the async runtime.
 async fn run_command(args: RunArgs) -> ExitCode {
+    let mut interrupt = match Interrupt::new() {
+        Ok(interrupt) => Some(interrupt),
+        Err(error) => {
+            output::stderr_line(format!("warning: could not listen for Ctrl+C: {error}"));
+            None
+        }
+    };
     let mut workflow = match read_workflow(&args.file) {
         Ok(workflow) => workflow,
         Err(issue) => {
@@ -84,7 +134,7 @@ async fn run_command(args: RunArgs) -> ExitCode {
         if let Some(blocker) = found.first() {
             return emit_failure(&args, blocker_failure(blocker));
         }
-        return execute(&args, workflow, registry, trigger_id).await;
+        return execute(&args, workflow, registry, trigger_id, &mut interrupt).await;
     }
 
     // A step that waits or needs the server is not registered yet (tasks 20 and 24).
@@ -120,7 +170,14 @@ async fn execute(
     workflow: Workflow,
     registry: NodeRegistry,
     trigger_id: String,
+    interrupt: &mut Option<Interrupt>,
 ) -> ExitCode {
+    let original_save_runs = workflow.settings.save_runs;
+    let mut workflow = workflow;
+    // Offline runs always keep the finished run long enough to read the final step
+    // state from the store, even when the workflow itself discards runs at the end.
+    workflow.settings.save_runs = SaveRuns::All;
+    let workflow = Arc::new(workflow);
     let items = match parse_input(args.input.as_deref()) {
         Ok(items) => items,
         Err(message) => return emit_failure(args, CommandFailure::usage(message)),
@@ -154,7 +211,7 @@ async fn execute(
     };
 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let script: Arc<dyn ScriptEngine> = Arc::new(OfflineScript::new());
+    let script: Arc<dyn ScriptEngine> = Arc::new(QuickJsEngine::new());
     let http = match ironpipe_nodes::build_client(false) {
         Ok(client) => client,
         Err(error) => {
@@ -170,7 +227,7 @@ async fn execute(
 
     let workflow_id = WorkflowId::new();
     if let Err(error) = store
-        .create_workflow(workflow_id, workflow.clone(), SystemClock.now())
+        .create_workflow(workflow_id, (*workflow).clone(), SystemClock.now())
         .await
     {
         return emit_failure(
@@ -194,13 +251,13 @@ async fn execute(
         EngineConfig::default(),
     );
 
-    let run_id = ironpipe_core::RunId::new();
-    let mut events = engine.subscribe(run_id);
+    let run_id = RunId::new();
+    let events = engine.subscribe(run_id);
     let request = RunRequest {
         run_id,
         workflow_id,
         version_id: None,
-        definition: workflow.clone(),
+        definition: (*workflow).clone(),
         trigger_node: trigger_id,
         mode: RunMode::Manual,
         input: items,
@@ -223,10 +280,51 @@ async fn execute(
     drop(response);
     let mut result = result;
 
-    let mut collector = Collector::new(&workflow, !args.json);
-    let mut ctrl_c = Box::pin(tokio::signal::ctrl_c());
+    let collected: Arc<Mutex<BTreeMap<u64, StepReport>>> = Arc::new(Mutex::new(BTreeMap::new()));
+    let (lines_tx, mut lines_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (waiting_tx, mut waiting_rx) = tokio::sync::watch::channel(false);
+    let workflow_for_events = Arc::clone(&workflow);
+    let steps_for_events = Arc::clone(&collected);
+    let store_for_events = Arc::clone(&store);
+    let human = !args.json;
+    let mut collector_task = tokio::spawn(async move {
+        let collector = Collector::new(workflow_for_events, human, steps_for_events);
+        let mut events = events;
+        let mut lagged = false;
+        let mut resync = tokio::time::interval(Duration::from_millis(100));
+        resync.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        resync.tick().await;
+        loop {
+            tokio::select! {
+                event = events.recv() => match event {
+                    Ok(event) => {
+                        if matches!(event.kind, RunEventKind::RunWaiting) {
+                            let _ = waiting_tx.send(true);
+                        }
+                        for line in collector.apply(event) {
+                            let _ = lines_tx.send(line);
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        lagged = true;
+                        if store_waiting(&*store_for_events, run_id).await {
+                            let _ = waiting_tx.send(true);
+                        }
+                    }
+                    Err(RecvError::Closed) => break,
+                },
+                _ = resync.tick(), if lagged => {
+                    if store_waiting(&*store_for_events, run_id).await {
+                        let _ = waiting_tx.send(true);
+                    }
+                }
+            }
+        }
+    });
+
     let mut cancel_requested = false;
-    let mut events_closed = false;
+    let mut lines_closed = false;
+    let mut waiting_closed = false;
 
     enum LoopEnd {
         Result(Result<RunResult, EngineError>),
@@ -237,46 +335,50 @@ async fn execute(
         tokio::select! {
             biased;
             finished = result.as_mut() => break LoopEnd::Result(finished),
-            event = events.recv(), if !events_closed => {
-                match event {
-                    Ok(event) => {
-                        let waiting = matches!(event.kind, RunEventKind::RunWaiting);
-                        collector.on_event(event);
-                        if waiting {
-                            let _ = engine.cancel(run_id).await;
-                            let timed = tokio::time::timeout(
-                                Duration::from_secs(2),
-                                result.as_mut(),
-                            )
-                            .await;
-                            break LoopEnd::Waiting(timed.ok().and_then(Result::ok));
-                        }
+            line = lines_rx.recv(), if !lines_closed => match line {
+                Some(line) => output::stderr_line(line),
+                None => lines_closed = true,
+            },
+            changed = waiting_rx.changed(), if !waiting_closed => match changed {
+                Ok(()) => {
+                    if *waiting_rx.borrow() {
+                        let _ = engine.cancel(run_id).await;
+                        let timed = tokio::time::timeout(
+                            Duration::from_secs(2),
+                            result.as_mut(),
+                        )
+                        .await;
+                        break LoopEnd::Waiting(timed.ok().and_then(Result::ok));
                     }
-                    Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => events_closed = true,
                 }
-            }
-            _ = &mut ctrl_c, if !cancel_requested => {
+                Err(_) => waiting_closed = true,
+            },
+            _ = wait_interrupt(interrupt), if !cancel_requested => {
                 cancel_requested = true;
                 if !args.json {
-                    eprintln!("Cancelling run {run_id}...");
+                    output::stderr_line(format!("Cancelling run {run_id}..."));
                 }
                 if let Err(error) = engine.cancel(run_id).await {
-                    eprintln!("warning: could not cancel run {run_id}: {error}");
+                    output::stderr_line(format!(
+                        "warning: could not cancel run {run_id}: {error}"
+                    ));
                 }
             }
         }
     };
 
-    loop {
-        match events.try_recv() {
-            Ok(event) => collector.on_event(event),
-            Err(TryRecvError::Lagged(_)) => continue,
-            Err(TryRecvError::Empty | TryRecvError::Closed) => break,
-        }
+    if tokio::time::timeout(Duration::from_secs(1), &mut collector_task)
+        .await
+        .is_err()
+    {
+        collector_task.abort();
+    }
+    while let Ok(line) = lines_rx.try_recv() {
+        output::stderr_line(line);
     }
 
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let steps = final_steps(&store, run_id, &workflow, &collected).await;
     match end {
         LoopEnd::Waiting(inner) => {
             let (status, output, error) = match inner {
@@ -292,9 +394,10 @@ async fn execute(
                 status,
                 duration_ms,
                 output,
-                steps: collector.into_steps(),
+                steps,
                 error,
             };
+            discard_finished_run(&store, run_id, original_save_runs, status).await;
             let failure = CommandFailure {
                 exit_code: EXIT_RUN_FAILED,
                 status: RunStatusLabel::Failed,
@@ -320,30 +423,119 @@ async fn execute(
                 RunStatus::Cancelled => RunStatusLabel::Cancelled,
                 _ => RunStatusLabel::Failed,
             };
-            let report = RunReport::from_result(
-                &run_id.to_string(),
-                &finished,
-                collector.into_steps(),
-                duration_ms,
-            );
+            let report = RunReport::from_result(&run_id.to_string(), &finished, steps, duration_ms);
+            discard_finished_run(&store, run_id, original_save_runs, finished.status).await;
             if args.json {
                 let document = RunOutput::new(label, exit, Some(report), None);
                 return write_json(&document, exit);
             }
             if let Err(error) = write_items_stdout(&report.output) {
-                eprintln!("error: could not write the result: {error}");
+                output::stderr_line(format!("error: could not write the result: {error}"));
                 return ExitCode::from(EXIT_LOCAL_ERROR);
             }
-            eprintln!(
+            output::stderr_line(format!(
                 "Run {run_id}: {} in {duration_ms} ms.",
                 finished.status.as_str()
-            );
+            ));
             if let Some(error) = &finished.error {
-                eprintln!("error: {}: {}", error.error.code, error.error.message);
+                output::stderr_line(format!(
+                    "error: {}: {}",
+                    error.error.code, error.error.message
+                ));
             }
             ExitCode::from(exit)
         }
         LoopEnd::Result(Err(error)) => emit_failure(args, start_failure(error)),
+    }
+}
+
+async fn store_waiting(store: &dyn Store, run_id: RunId) -> bool {
+    matches!(
+        store.load_run(run_id).await,
+        Ok(Some(state)) if state.run.status == RunStatus::Waiting
+    )
+}
+
+async fn final_steps(
+    store: &Arc<dyn Store>,
+    run_id: RunId,
+    workflow: &Workflow,
+    collected: &Arc<Mutex<BTreeMap<u64, StepReport>>>,
+) -> Vec<StepReport> {
+    match store.load_run(run_id).await {
+        Ok(Some(state)) => steps_from_state(workflow, &state),
+        _ => {
+            let steps = collected.lock().unwrap_or_else(PoisonError::into_inner);
+            steps.values().cloned().collect()
+        }
+    }
+}
+
+fn steps_from_state(workflow: &Workflow, state: &RunState) -> Vec<StepReport> {
+    state
+        .steps
+        .iter()
+        .map(|step| {
+            let (name, node_type) = step_meta(workflow, &step.node_id);
+            let duration_ms = match (&step.started_at, &step.ended_at) {
+                (Some(start), Some(end)) => Some(
+                    u64::try_from(end.signed_duration_since(*start).num_milliseconds().max(0))
+                        .unwrap_or(u64::MAX),
+                ),
+                _ => None,
+            };
+            let item_counts = step
+                .output
+                .as_ref()
+                .map(|ports| {
+                    ports
+                        .iter()
+                        .map(|(port, items)| (port.clone(), items.len()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let error = step.error.as_ref().map(|error| ErrorReport {
+                code: error.code.clone(),
+                message: error.message.clone(),
+                node_id: Some(step.node_id.clone()),
+                issues: Vec::new(),
+            });
+            StepReport {
+                node_id: step.node_id.clone(),
+                name,
+                node_type,
+                status: step.status,
+                attempts: step.attempts,
+                duration_ms,
+                item_counts,
+                error,
+            }
+        })
+        .collect()
+}
+
+fn step_meta(workflow: &Workflow, node_id: &str) -> (String, String) {
+    match workflow.nodes.iter().find(|spec| spec.id == node_id) {
+        Some(spec) => (spec.name.clone(), spec.node_type.clone()),
+        None => (node_id.to_owned(), String::new()),
+    }
+}
+
+async fn discard_finished_run(
+    store: &Arc<dyn Store>,
+    run_id: RunId,
+    setting: SaveRuns,
+    status: RunStatus,
+) {
+    let discard = match setting {
+        SaveRuns::All => false,
+        SaveRuns::Failed => status != RunStatus::Failed,
+        SaveRuns::None => true,
+    };
+    if discard && let Err(error) = store.delete_run(run_id).await {
+        output::stderr_line(format!(
+            "warning: could not delete the finished run: {error}"
+        ));
     }
 }
 
@@ -360,12 +552,12 @@ fn emit_failure(args: &RunArgs, failure: CommandFailure) -> ExitCode {
         let document = RunOutput::new(failure.status, exit, failure.run, Some(failure.error));
         return write_json(&document, exit);
     }
-    eprintln!("error: {}", failure.error.message);
+    output::stderr_line(format!("error: {}", failure.error.message));
     for issue in &failure.error.issues {
         if issue.path == "." || issue.path.is_empty() {
-            eprintln!("  {}", issue.message);
+            output::stderr_line(format!("  {}", issue.message));
         } else {
-            eprintln!("  {}: {}", issue.path, issue.message);
+            output::stderr_line(format!("  {}: {}", issue.path, issue.message));
         }
     }
     ExitCode::from(exit)
@@ -376,12 +568,12 @@ fn write_json<T: Serialize>(document: &T, exit: u8) -> ExitCode {
         Ok(text) => match output::write_stdout(&text) {
             Ok(()) => ExitCode::from(exit),
             Err(error) => {
-                eprintln!("error: could not write the result: {error}");
+                output::stderr_line(format!("error: could not write the result: {error}"));
                 ExitCode::from(EXIT_LOCAL_ERROR)
             }
         },
         Err(message) => {
-            eprintln!("error: {message}");
+            output::stderr_line(format!("error: {message}"));
             ExitCode::from(EXIT_LOCAL_ERROR)
         }
     }
@@ -696,14 +888,23 @@ impl OfflineCredentials {
         let mut credentials: BTreeMap<String, OfflineCredential> = BTreeMap::new();
 
         let mut env_credentials: BTreeMap<String, EnvCredential> = BTreeMap::new();
-        for (key, value) in std::env::vars() {
+        for (key_os, value_os) in std::env::vars_os() {
+            let Some(key) = key_os.to_str() else {
+                continue;
+            };
             let Some(rest) = key.strip_prefix(CREDENTIAL_ENV_PREFIX) else {
                 continue;
             };
             let Some((name, field)) = env_credential_key(rest) else {
                 continue;
             };
-            let entry = env_credentials.entry(name.to_owned()).or_default();
+            let value = value_os.into_string().map_err(|_| {
+                format!(
+                    "The environment variable {key} is not valid UTF-8. \
+                     Set it to valid UTF-8 text."
+                )
+            })?;
+            let entry = env_credentials.entry(name).or_default();
             if field == "type" {
                 entry.credential_type = Some(value);
             } else {
@@ -746,8 +947,12 @@ impl OfflineCredentials {
             let parsed: BTreeMap<String, FileCredential> =
                 serde_json::from_str(&text).map_err(|error| {
                     format!(
-                        "The credentials file {} is not valid: {error}.",
-                        path.display()
+                        "The credentials file {} is not valid at line {}, column {}. Use an \
+                         object mapping each credential name to {{\"type\": \"...\", \
+                         \"fields\": {{...}}}} with text values for fields.",
+                        path.display(),
+                        error.line(),
+                        error.column()
                     )
                 })?;
             for (name, entry) in parsed {
@@ -799,94 +1004,36 @@ impl CredentialResolver for OfflineCredentials {
     }
 }
 
-/// Script engine used by offline runs.
-///
-/// The QuickJS engine binds a lazy `$steps` getter that captures its own object,
-/// which forms a reference cycle whenever a previous step exists. QuickJS asserts
-/// that no objects remain when a runtime is freed, so evaluating a template that
-/// does not use `$steps` after the first step would abort the process. Until the
-/// script engine breaks that cycle, pass an empty steps map for templates and
-/// scripts that never mention `$steps`; `$steps` itself is passed unchanged.
-struct OfflineScript {
-    inner: QuickJsEngine,
-}
-
-impl OfflineScript {
-    fn new() -> Self {
-        Self {
-            inner: QuickJsEngine::new(),
-        }
-    }
-}
-
-fn mentions_steps(value: &Value) -> bool {
-    match value {
-        Value::String(text) => text.contains("{{") && text.contains("$steps"),
-        Value::Array(items) => items.iter().any(mentions_steps),
-        Value::Object(map) => map.values().any(mentions_steps),
-        _ => false,
-    }
-}
-
-fn without_steps(scope: &Scope) -> Scope {
-    Scope {
-        steps: Arc::new(BTreeMap::new()),
-        ..scope.clone()
-    }
-}
-
-#[async_trait]
-impl ScriptEngine for OfflineScript {
-    async fn resolve(&self, template: &Value, scope: &Scope) -> Result<Value, ScriptError> {
-        if mentions_steps(template) {
-            self.inner.resolve(template, scope).await
-        } else {
-            let lean = without_steps(scope);
-            self.inner.resolve(template, &lean).await
-        }
-    }
-
-    async fn run(&self, source: &str, scope: &Scope) -> Result<ScriptOutput, ScriptError> {
-        if source.contains("$steps") {
-            self.inner.run(source, scope).await
-        } else {
-            let lean = without_steps(scope);
-            self.inner.run(source, &lean).await
-        }
-    }
-}
-
-struct Collector<'a> {
-    workflow: &'a Workflow,
+struct Collector {
+    workflow: Arc<Workflow>,
     human: bool,
-    steps: BTreeMap<u64, StepReport>,
+    steps: Arc<Mutex<BTreeMap<u64, StepReport>>>,
 }
 
-impl<'a> Collector<'a> {
-    fn new(workflow: &'a Workflow, human: bool) -> Self {
+impl Collector {
+    fn new(
+        workflow: Arc<Workflow>,
+        human: bool,
+        steps: Arc<Mutex<BTreeMap<u64, StepReport>>>,
+    ) -> Self {
         Self {
             workflow,
             human,
-            steps: BTreeMap::new(),
+            steps,
         }
     }
 
     fn meta(&self, node_id: &str) -> (String, String) {
-        match self.workflow.nodes.iter().find(|spec| spec.id == node_id) {
-            Some(spec) => (spec.name.clone(), spec.node_type.clone()),
-            None => (node_id.to_owned(), String::new()),
-        }
+        step_meta(&self.workflow, node_id)
     }
 
-    fn into_steps(self) -> Vec<StepReport> {
-        self.steps.into_values().collect()
-    }
-
-    fn on_event(&mut self, event: RunEvent) {
+    fn apply(&self, event: RunEvent) -> Vec<String> {
+        let mut lines = Vec::new();
+        let run_id = event.run_id;
         match event.kind {
             RunEventKind::RunStarted => {
                 if self.human {
-                    eprintln!("run {}: started", event.run_id);
+                    lines.push(format!("run {run_id}: started"));
                 }
             }
             RunEventKind::StepStarted {
@@ -895,7 +1042,8 @@ impl<'a> Collector<'a> {
                 attempt,
             } => {
                 let (name, node_type) = self.meta(&node_id);
-                let entry = self.steps.entry(seq).or_insert_with(|| StepReport {
+                let mut steps = self.steps.lock().unwrap_or_else(PoisonError::into_inner);
+                let entry = steps.entry(seq).or_insert_with(|| StepReport {
                     node_id: node_id.clone(),
                     name,
                     node_type,
@@ -906,8 +1054,9 @@ impl<'a> Collector<'a> {
                     error: None,
                 });
                 entry.attempts = entry.attempts.max(attempt);
+                drop(steps);
                 if self.human {
-                    eprintln!("step {node_id}: started (attempt {attempt})");
+                    lines.push(format!("step {node_id}: started (attempt {attempt})"));
                 }
             }
             RunEventKind::StepFinished(summary) => {
@@ -918,63 +1067,65 @@ impl<'a> Collector<'a> {
                     node_id: Some(summary.node_id.clone()),
                     issues: Vec::new(),
                 });
-                let entry = self.steps.entry(summary.seq).or_insert_with(|| StepReport {
-                    node_id: summary.node_id.clone(),
-                    name,
-                    node_type,
-                    status: StepStatus::Running,
-                    attempts: 0,
-                    duration_ms: None,
-                    item_counts: BTreeMap::new(),
-                    error: None,
-                });
-                entry.status = summary.status;
-                entry.duration_ms = summary.duration_ms;
-                entry.item_counts = summary.item_counts.clone();
-                entry.error = error;
+                {
+                    let mut steps = self.steps.lock().unwrap_or_else(PoisonError::into_inner);
+                    let entry = steps.entry(summary.seq).or_insert_with(|| StepReport {
+                        node_id: summary.node_id.clone(),
+                        name,
+                        node_type,
+                        status: StepStatus::Running,
+                        attempts: 0,
+                        duration_ms: None,
+                        item_counts: BTreeMap::new(),
+                        error: None,
+                    });
+                    entry.status = summary.status;
+                    entry.duration_ms = summary.duration_ms;
+                    entry.item_counts = summary.item_counts.clone();
+                    entry.error = error;
+                }
                 if self.human {
-                    self.print_finished(&summary);
+                    lines.push(finished_line(&summary));
                 }
             }
             RunEventKind::StepLog { node_id, entry } => {
-                eprintln!(
+                lines.push(format!(
                     "[{node_id}] {}: {}",
                     level_label(entry.level),
                     entry.message
-                );
+                ));
             }
             RunEventKind::StepText { .. } | RunEventKind::RunFinished { .. } => {}
             RunEventKind::RunWaiting => {
                 if self.human {
-                    eprintln!("run {}: waiting", event.run_id);
+                    lines.push(format!("run {run_id}: waiting"));
                 }
             }
             RunEventKind::Snapshot { .. } => {}
         }
+        lines
     }
+}
 
-    fn print_finished(&self, summary: &ironpipe_core::StepSummary) {
-        let mut line = format!("step {}: {}", summary.node_id, summary.status.as_str());
-        if let Some(ms) = summary.duration_ms {
-            use std::fmt::Write as _;
-            let _ = write!(line, " in {ms} ms");
-        }
-        if !summary.item_counts.is_empty() {
-            use std::fmt::Write as _;
-            let counts = summary
-                .item_counts
-                .iter()
-                .map(|(port, count)| format!("{port}={count}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let _ = write!(line, " ({counts})");
-        }
-        if let Some(error) = &summary.error {
-            use std::fmt::Write as _;
-            let _ = write!(line, " - {}: {}", error.code, error.message);
-        }
-        eprintln!("{line}");
+fn finished_line(summary: &ironpipe_core::StepSummary) -> String {
+    use std::fmt::Write as _;
+    let mut line = format!("step {}: {}", summary.node_id, summary.status.as_str());
+    if let Some(ms) = summary.duration_ms {
+        let _ = write!(line, " in {ms} ms");
     }
+    if !summary.item_counts.is_empty() {
+        let counts = summary
+            .item_counts
+            .iter()
+            .map(|(port, count)| format!("{port}={count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = write!(line, " ({counts})");
+    }
+    if let Some(error) = &summary.error {
+        let _ = write!(line, " - {}: {}", error.code, error.message);
+    }
+    line
 }
 
 fn level_label(level: LogLevel) -> &'static str {

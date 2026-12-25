@@ -399,6 +399,13 @@ pub(crate) struct NodesOutput {
     pub nodes: Vec<NodeDescriptor>,
 }
 
+/// Writes one line to stderr, ignoring a closed or unwritable stderr.
+pub(crate) fn stderr_line(line: impl AsRef<str>) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ = writeln!(err, "{}", line.as_ref());
+}
+
 /// Writes text to stdout, turning a broken pipe or other write failure into `Err`.
 pub(crate) fn write_stdout(text: &str) -> Result<(), std::io::Error> {
     use std::io::Write;

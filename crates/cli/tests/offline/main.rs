@@ -5,5 +5,6 @@
 mod cancellation;
 mod commands;
 mod credentials;
+mod heavy;
 mod runs;
 mod support;
