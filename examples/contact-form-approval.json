@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "name": "Contact form with approval",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 300000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "form",
+      "type": "trigger.form",
+      "type_version": 1,
+      "name": "Contact form",
+      "position": { "x": 0, "y": 0 },
+      "params": {
+        "path": "contact",
+        "title": "Contact us",
+        "description": "Tell us how we can help and we will reply by email.",
+        "fields": [
+          {
+            "key": "name",
+            "label": "Your name",
+            "type": "text",
+            "required": true,
+            "placeholder": "Ada Lovelace",
+            "options": []
+          },
+          {
+            "key": "email",
+            "label": "Email address",
+            "type": "email",
+            "required": true,
+            "placeholder": "ada@example.com",
+            "options": []
+          },
+          {
+            "key": "message",
+            "label": "Message",
+            "type": "long_text",
+            "required": true,
+            "placeholder": "How can we help?",
+            "options": []
+          }
+        ],
+        "ending": "message",
+        "ending_message": "Thanks! Your message is waiting for review.",
+        "submit_label": "Send message"
+      }
+    },
+    {
+      "id": "approve",
+      "type": "logic.approval",
+      "type_version": 1,
+      "name": "Approve reply",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "message": "Approve the reply to {{ $json.name }}?",
+        "details": "From {{ $json.email }}:\n\n{{ $json.message }}",
+        "allow_comment": true,
+        "approve_label": "Approve",
+        "reject_label": "Reject",
+        "timeout_ms": 0,
+        "notify": "detail"
+      }
+    },
+    {
+      "id": "send",
+      "type": "action.http",
+      "type_version": 1,
+      "name": "Send approved reply",
+      "position": { "x": 520, "y": -80 },
+      "params": {
+        "method": "POST",
+        "url": "https://api.example.com/contact-replies",
+        "auth_type": "none",
+        "body_type": "json",
+        "body_json": {
+          "to": "{{ $json.email }}",
+          "name": "{{ $json.name }}",
+          "message": "{{ $json.message }}",
+          "decision": "{{ $json.approval.decision }}"
+        },
+        "response_type": "json"
+      }
+    },
+    {
+      "id": "mark_rejected",
+      "type": "logic.set",
+      "type_version": 1,
+      "name": "Mark rejected",
+      "position": { "x": 520, "y": 80 },
+      "params": {
+        "mode": "add_replace",
+        "fields": [
+          { "path": "status", "type": "string", "value": "rejected" }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "from": "form", "output": "main", "to": "approve", "input": "main" },
+    { "from": "approve", "output": "approved", "to": "send", "input": "main" },
+    { "from": "approve", "output": "rejected", "to": "mark_rejected", "input": "main" }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "name": "Support chatbot",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 120000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "chat",
+      "type": "trigger.chat",
+      "type_version": 1,
+      "name": "Support chat",
+      "position": { "x": 0, "y": 0 },
+      "params": {
+        "path": "support",
+        "welcome_message": "Hi! Ask me anything about your order.",
+        "access": "public",
+        "allowed_origins": ""
+      }
+    },
+    {
+      "id": "reply",
+      "type": "ai.generate",
+      "type_version": 1,
+      "name": "Write reply",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "credential": "00000000-0000-4000-8000-000000000001",
+        "model": "gpt-4o-mini",
+        "system_prompt": "You are a friendly, concise support assistant. If you do not know an answer, say you will pass the question to a person.",
+        "message": "{{ $json.message }}",
+        "temperature": 0.4,
+        "memory": true,
+        "memory_session": "{{ $json.session }}",
+        "memory_limit": 20
+      }
+    }
+  ],
+  "edges": [
+    { "from": "chat", "output": "main", "to": "reply", "input": "main" }
+  ]
+}

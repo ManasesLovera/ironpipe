@@ -13,7 +13,8 @@
       "type": "trigger.manual",
       "type_version": 1,
       "name": "Manual trigger",
-      "position": { "x": 0, "y": 0 }
+      "position": { "x": 0, "y": 0 },
+      "params": {}
     },
     {
       "id": "urgent",

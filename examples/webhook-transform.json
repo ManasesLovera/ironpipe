@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "name": "Webhook transformation",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 30000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "hook",
+      "type": "trigger.webhook",
+      "type_version": 1,
+      "name": "Order webhook",
+      "position": { "x": 0, "y": 0 },
+      "params": {
+        "path": "transform",
+        "method": "POST",
+        "authentication": "none",
+        "response_mode": "respond_step"
+      }
+    },
+    {
+      "id": "normalize",
+      "type": "action.script",
+      "type_version": 1,
+      "name": "Normalize order",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "mode": "all",
+        "code": "// The webhook item stores the parsed request body in body.\nconst body = $json.body ?? {};\nconst total = Number(body.total ?? 0);\nreturn {\n  id: body.id ?? null,\n  customer: body.customer ?? 'unknown',\n  total,\n  needs_review: total > 500,\n};\n"
+      }
+    },
+    {
+      "id": "respond",
+      "type": "action.respond",
+      "type_version": 1,
+      "name": "Reply with result",
+      "position": { "x": 520, "y": 0 },
+      "params": {
+        "status": 200,
+        "headers": [],
+        "body_type": "json",
+        "body_json": "{{ $json }}"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "hook", "output": "main", "to": "normalize", "input": "main" },
+    { "from": "normalize", "output": "main", "to": "respond", "input": "main" }
+  ]
+}

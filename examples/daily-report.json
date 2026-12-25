@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "Daily report",
+  "settings": {
+    "timezone": "America/Santo_Domingo",
+    "timeout_ms": 120000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "schedule",
+      "type": "trigger.schedule",
+      "type_version": 1,
+      "name": "Every morning at 8",
+      "position": { "x": 0, "y": 0 },
+      "params": {
+        "mode": "cron",
+        "cron": "0 8 * * *",
+        "missed_run_policy": "skip",
+        "skip_if_running": true
+      }
+    },
+    {
+      "id": "fetch",
+      "type": "action.http",
+      "type_version": 1,
+      "name": "Fetch metrics",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "method": "GET",
+        "url": "https://api.example.com/daily-metrics",
+        "auth_type": "none",
+        "response_type": "json",
+        "include_status": true
+      }
+    },
+    {
+      "id": "format",
+      "type": "action.script",
+      "type_version": 1,
+      "name": "Format report",
+      "position": { "x": 520, "y": 0 },
+      "params": {
+        "mode": "all",
+        "code": "// Build a short text report from the metrics response.\nconst metrics = $items[0]?.body ?? {};\nconst rows = Object.entries(metrics).map(\n  ([name, value]) => `- ${name}: ${value}`\n);\nreturn {\n  summary: rows.length > 0 ? rows.join('\\n') : 'No metrics were returned today.',\n  generated_at: $now,\n};\n"
+      }
+    },
+    {
+      "id": "send",
+      "type": "action.http",
+      "type_version": 1,
+      "name": "Send report",
+      "position": { "x": 780, "y": 0 },
+      "params": {
+        "method": "POST",
+        "url": "https://hooks.example.com/daily-report",
+        "auth_type": "none",
+        "body_type": "json",
+        "body_json": {
+          "text": "Daily report ({{ $now }}):\n\n{{ $json.summary }}"
+        },
+        "response_type": "auto"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "schedule", "output": "main", "to": "fetch", "input": "main" },
+    { "from": "fetch", "output": "main", "to": "format", "input": "main" },
+    { "from": "format", "output": "main", "to": "send", "input": "main" }
+  ]
+}

@@ -33,8 +33,13 @@ lint: install
     bun run --bun --filter web lint
     bun run --bun --filter web typecheck
 
+# Check documentation links, examples, templates, and generated reference
+docs:
+    cargo build -p ironpipe-cli --locked
+    node docs/guide/check-docs.mjs
+
 # Everything a change must pass
-check: lint test
+check: lint test docs
     bun run --bun --filter web build
 
 # Run the browser tests against the real binary
