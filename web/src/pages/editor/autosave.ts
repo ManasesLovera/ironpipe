@@ -79,9 +79,9 @@ export function createAutosave(options: AutosaveOptions) {
     if (!dirty) {
       clearTimer();
       const current = store.get();
-      if (current.kind !== "saved" && current.kind !== "saving") {
-        set({ kind: "saved", revision });
-      }
+      // Only a pending edit can become clean on its own. An error or conflict
+      // stays until a save or reload confirms what the server holds.
+      if (current.kind === "unsaved") set({ kind: "saved", revision });
       return;
     }
     const current = store.get();
@@ -105,8 +105,11 @@ export function createAutosave(options: AutosaveOptions) {
 
   async function performSave(): Promise<SaveOutcome> {
     const snapshot = editor.getState().workflow;
-    if (!editor.getState().dirty) {
-      if (store.get().kind !== "saved") set({ kind: "saved", revision });
+    const current = store.get();
+    // After a failed save the server's copy is unknown, so even a clean draft
+    // is saved again to confirm it.
+    if (!editor.getState().dirty && current.kind !== "error") {
+      if (current.kind !== "saved") set({ kind: "saved", revision });
       return { ok: true };
     }
     const sentRevision = revision;

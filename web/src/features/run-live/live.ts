@@ -26,6 +26,8 @@ export interface LiveState {
   cancelError: string | null;
   /** The stored run once the stream finished; it replaces the live values. */
   detail: RunDetail | null;
+  /** The run ended without a stored result, such as one removed by save_runs. */
+  resultUnavailable: boolean;
 }
 
 export const emptyLive: LiveState = {
@@ -41,6 +43,7 @@ export const emptyLive: LiveState = {
   cancelling: false,
   cancelError: null,
   detail: null,
+  resultUnavailable: false,
 };
 
 export type StartOutcome = { ok: true; runId: string } | { ok: false; message: string };
@@ -193,7 +196,14 @@ export function useLiveRun(workflowId: string, options: LiveRunOptions = {}) {
         onState(stream) {
           if (currentRef.current !== runId) return;
           if (!aliveRef.current) return;
-          setState((old) => ({ ...old, stream }));
+          setState((old) => {
+            // The stream can close without a finished status when the run was
+            // removed before its result could be read (save_runs none/failed).
+            if (stream === "closed" && isActive(old.status) && !old.resultUnavailable) {
+              return { ...old, stream, resultUnavailable: true, cancelling: false };
+            }
+            return { ...old, stream };
+          });
         },
       });
     },

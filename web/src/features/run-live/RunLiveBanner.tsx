@@ -27,7 +27,7 @@ function describeItemCounts(step: StepSummary): string {
  */
 export function RunLiveBanner({ state, nameOf, onCancel }: RunLiveBannerProps) {
   if (!state.runId && !state.startError) return null;
-  const active = isActive(state.status);
+  const active = isActive(state.status) && !state.resultUnavailable;
   const errors: string[] = [];
   if (state.status === "failed" || state.error) {
     if (state.error) {
@@ -56,7 +56,7 @@ export function RunLiveBanner({ state, nameOf, onCancel }: RunLiveBannerProps) {
     >
       <div className="pointer-events-auto flex max-w-xl min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2 text-sm shadow-(--shadow-overlay)">
         <div className="flex flex-wrap items-center gap-2">
-          {state.status ? <StatusLabel status={state.status} badge /> : null}
+          {state.status && !state.resultUnavailable ? <StatusLabel status={state.status} badge /> : null}
           {state.stream === "connecting" && active ? (
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
@@ -83,6 +83,11 @@ export function RunLiveBanner({ state, nameOf, onCancel }: RunLiveBannerProps) {
               </li>
             ))}
           </ul>
+        ) : null}
+        {state.resultUnavailable ? (
+          <p className="text-xs text-muted-foreground">
+            The run ended, but its result is not available. This workflow does not keep every finished run.
+          </p>
         ) : null}
         {state.status === "waiting" ? (
           <p className="text-xs text-waiting">The run is waiting for something outside the workflow.</p>

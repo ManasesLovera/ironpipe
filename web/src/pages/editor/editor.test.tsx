@@ -128,6 +128,20 @@ const step = (name: string, scope: HTMLElement = document.body) =>
 
 const chatbot = () => structuredClone(data.workflows[0]!.draft);
 
+function addWebhookTrigger() {
+  const report = data.workflows[1]!;
+  data.nodeTypes.push({
+    type: "trigger.webhook", version: 1, name: "Webhook", description: "Start from a request.",
+    group: "trigger", icon: "webhook", inputs: [],
+    params: [{ key: "path", label: "Path", help: null, kind: { type: "text" }, required: true, default: null, expressions: false, once: false, show_when: null }],
+    safe_to_repeat: true,
+  });
+  report.draft.nodes.push({
+    id: "hook", type: "trigger.webhook", type_version: 1, name: "Orders hook",
+    position: { x: 0, y: 200 }, params: { path: "orders" },
+  });
+}
+
 function runDetail(overrides: Partial<RunDetail> = {}): RunDetail {
   const definition = chatbot();
   return {
@@ -493,27 +507,68 @@ describe("test runs", () => {
     await user.type(within(panel).getByLabelText("Message"), "My site is down");
     await user.click(within(panel).getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(FakeSource.instances).toHaveLength(1));
-    expect(requests).toEqual([{ trigger_node: "chat", input: [{ json: { message: "My site is down" } }] }]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.trigger_node).toBe("chat");
+    const firstJson = requests[0]!.input?.[0]?.json as Record<string, unknown>;
+    expect(firstJson.message).toBe("My site is down");
+    expect(typeof firstJson.session).toBe("string");
+    expect(firstJson.session).not.toBe("");
+    expect(Object.keys(firstJson).sort()).toEqual(["message", "session"]);
     expect(await within(panel).findByText("My site is down")).toBeInTheDocument();
 
     const source = FakeSource.instances[0]!;
     act(() => source.emit(1, { type: "snapshot", status: "running", steps: [] }));
     act(() => source.emit(2, { type: "run_finished", status: "success", error: null }));
     expect(await within(panel).findByText("We're on it")).toBeInTheDocument();
+
+    // A new conversation starts a new session.
+    await user.click(within(panel).getByRole("button", { name: "New conversation" }));
+    await user.type(within(panel).getByLabelText("Message"), "Again");
+    await user.click(within(panel).getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(requests).toHaveLength(2));
+    const secondJson = requests[1]!.input?.[0]?.json as Record<string, unknown>;
+    expect(secondJson.message).toBe("Again");
+    expect(typeof secondJson.session).toBe("string");
+    expect(secondJson.session).not.toBe(firstJson.session);
+    const second = FakeSource.instances[1]!;
+    act(() => second.emit(1, { type: "snapshot", status: "running", steps: [] }));
+    act(() => second.emit(2, { type: "run_finished", status: "success", error: null }));
+    expect(await within(panel).findByText("We're on it")).toBeInTheDocument();
+    expect(await within(panel).findByText("Again")).toBeInTheDocument();
+  });
+
+  it("releases the test chat and canvas when a finished run is already deleted", async () => {
+    server.use(
+      http.get("/api/runs/run_x", () =>
+        HttpResponse.json(
+          { error: { code: "not_found", message: "That item no longer exists.", run_id: null, issues: [] } },
+          { status: 404 },
+        ),
+      ),
+    );
+    const { view, user } = openEditor();
+    await ready(view.container);
+    await user.click(within(view.container).getByRole("button", { name: "Test chat" }));
+    const panel = await screen.findByRole("dialog", { name: "Test chat" });
+    await user.type(within(panel).getByLabelText("Message"), "Hello");
+    await user.click(within(panel).getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(FakeSource.instances).toHaveLength(1));
+    const source = FakeSource.instances[0]!;
+    act(() => source.emit(1, { type: "snapshot", status: "running", steps: [] }));
+    act(() => source.onerror?.());
+
+    expect(
+      await within(view.container).findByText(/its result is not available/, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(within(view.container).queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
+    expect(await within(panel).findByText(/its reply is not available/)).toBeInTheDocument();
+    expect(within(panel).queryByText("Waiting for reply…")).not.toBeInTheDocument();
+    await user.type(within(panel).getByLabelText("Message"), "Second try");
+    expect(within(panel).getByRole("button", { name: "Send message" })).toBeEnabled();
   });
 
   it("listens for a test event with its address and a countdown", async () => {
-    const report = data.workflows[1]!;
-    data.nodeTypes.push({
-      type: "trigger.webhook", version: 1, name: "Webhook", description: "Start from a request.",
-      group: "trigger", icon: "webhook", inputs: [],
-      params: [{ key: "path", label: "Path", help: null, kind: { type: "text" }, required: true, default: null, expressions: false, once: false, show_when: null }],
-      safe_to_repeat: true,
-    });
-    report.draft.nodes.push({
-      id: "hook", type: "trigger.webhook", type_version: 1, name: "Orders hook",
-      position: { x: 0, y: 200 }, params: { path: "orders" },
-    });
+    addWebhookTrigger();
     const { view, user } = openEditor("/workflows/wf_report");
     await ready(view.container);
     await user.click(within(view.container).getByRole("button", { name: "Test run" }));
@@ -526,6 +581,35 @@ describe("test runs", () => {
     expect(within(dialog).getByText(/Ends in [12]:\d\d/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Stop listening" }));
     expect(within(dialog).getByRole("button", { name: "Listen for test event" })).toBeInTheDocument();
+  });
+
+  it("saves before listening and shows the save error instead of listening", async () => {
+    addWebhookTrigger();
+    let listens = 0;
+    server.use(
+      http.put("/api/workflows/:id", () => HttpResponse.error()),
+      http.post("/api/workflows/:id/listen", () => {
+        listens++;
+        return HttpResponse.json({
+          url: "http://localhost:7878/hook-test/orders",
+          expires_at: new Date(Date.now() + 120_000).toISOString(),
+        });
+      }),
+    );
+    const { view, user } = openEditor("/workflows/wf_report");
+    const name = await ready(view.container);
+    await user.clear(name);
+    await user.type(name, "Unsaved name");
+    await within(view.container).findByText("Not saved");
+
+    await user.click(within(view.container).getByRole("button", { name: "Test run" }));
+    const dialog = await screen.findByRole("dialog", { name: "Test run" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Trigger" }));
+    await user.click(await screen.findByRole("option", { name: "Orders hook" }));
+    await user.click(within(dialog).getByRole("button", { name: "Listen for test event" }));
+    expect(await within(dialog).findByText(/Couldn't save your changes\./)).toBeInTheDocument();
+    expect(listens).toBe(0);
+    expect(within(dialog).queryByLabelText("Test event address")).not.toBeInTheDocument();
   });
 });
 

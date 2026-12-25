@@ -173,6 +173,98 @@ describe("lost connection while saving", () => {
   });
 });
 
+describe("unknown save result", () => {
+  it("stays unsaved after a lost reply and an undo until a save settles the server copy", async () => {
+    const editor = createEditorStore(draft(), nodeTypes);
+    let serverRevision = 3;
+    let serverDraft = draft();
+    let loseReply = true;
+    const save = vi.fn(async (_id: string, rev: number, next: Workflow) => {
+      if (rev !== serverRevision) throw conflict();
+      serverRevision++;
+      serverDraft = next;
+      if (loseReply) {
+        loseReply = false;
+        // The server stored the draft, but the response never arrived.
+        throw offline();
+      }
+      return detail(next, serverRevision);
+    });
+    const load = vi.fn(async () => detail(serverDraft, serverRevision));
+    const autosave = createAutosave({
+      workflowId: "wf_chat",
+      editor,
+      revision: 3,
+      debounceMs: 500,
+      save,
+      load,
+    });
+
+    editor.rename("urgent", "Only on the server");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(autosave.getState().kind).toBe("error");
+    expect(serverDraft.nodes[1]!.name).toBe("Only on the server");
+
+    // Undoing back to the old text must not claim everything is saved.
+    editor.undo();
+    expect(editor.getState().dirty).toBe(false);
+    expect(autosave.getState().kind).toBe("error");
+    expect(autosave.hasUnsaved()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(autosave.getState().kind).toBe("error");
+
+    // A save now finds the server's newer revision and asks which copy wins.
+    const outcome = await autosave.flush();
+    expect(outcome).toMatchObject({ ok: false, reason: "conflict" });
+    expect(autosave.getState()).toMatchObject({ kind: "conflict", latest: { revision: 4 } });
+    expect(serverDraft.nodes[1]!.name).toBe("Only on the server");
+
+    const kept = await autosave.resolveConflict("mine");
+    expect(kept).toEqual({ ok: true });
+    expect(save).toHaveBeenLastCalledWith("wf_chat", 4, expect.anything());
+    expect(serverDraft.nodes[1]!.name).toBe("Is it urgent?");
+    expect(editor.getState().dirty).toBe(false);
+    expect(autosave.getState()).toEqual({ kind: "saved", revision: 5 });
+  });
+
+  it("confirms a clean draft with a save when the failed save never reached the server", async () => {
+    const { editor, autosave, save } = setup();
+    save.mockRejectedValueOnce(offline());
+    editor.rename("urgent", "Never stored");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(autosave.getState().kind).toBe("error");
+
+    editor.undo();
+    expect(editor.getState().dirty).toBe(false);
+    const outcome = await autosave.flush();
+    expect(outcome).toEqual({ ok: true });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]![1]).toBe(3);
+    expect(save.mock.calls[1]![2].nodes[1]!.name).toBe("Is it urgent?");
+    expect(autosave.getState()).toEqual({ kind: "saved", revision: 4 });
+  });
+
+  it("does not clear a conflict when an undo makes the editor clean", async () => {
+    const { editor, autosave, save, load } = setup();
+    save.mockRejectedValueOnce(conflict());
+    load.mockResolvedValueOnce(detail({ ...draft(), name: "Other tab" }, 4));
+    editor.rename("urgent", "Mine");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(autosave.getState().kind).toBe("conflict");
+
+    editor.undo();
+    expect(editor.getState().dirty).toBe(false);
+    expect(autosave.getState().kind).toBe("conflict");
+    expect(autosave.hasUnsaved()).toBe(true);
+    expect(await autosave.flush()).toMatchObject({ ok: false, reason: "conflict" });
+    expect(save).toHaveBeenCalledTimes(1);
+
+    const outcome = await autosave.resolveConflict("theirs");
+    expect(outcome).toEqual({ ok: true });
+    expect(autosave.getState()).toEqual({ kind: "saved", revision: 4 });
+  });
+});
+
 describe("revision conflicts between tabs", () => {
   it("stops saving on 409 and waits for the person to choose", async () => {
     const { editor, autosave, save, load } = setup();

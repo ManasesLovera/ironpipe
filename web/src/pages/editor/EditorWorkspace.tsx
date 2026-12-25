@@ -34,7 +34,7 @@ import {
   type EditorStore,
 } from "@/features/editor-state";
 import { Inspector } from "@/features/inspector";
-import { RunLiveBanner, useLiveRun, type StartOutcome } from "@/features/run-live";
+import { RunLiveBanner, useLiveRun, type ListenSaveCheck, type StartOutcome } from "@/features/run-live";
 import { PublishDialog, VersionHistorySheet, formatDateTime } from "@/features/versions";
 import {
   api,
@@ -303,6 +303,18 @@ export function EditorWorkspace({
     [autosave, live, setViewRunId],
   );
 
+  const ensureSaved = useCallback(async (): Promise<ListenSaveCheck> => {
+    const outcome = await autosave.flush();
+    if (outcome.ok) return { ok: true };
+    return {
+      ok: false,
+      message:
+        outcome.reason === "conflict"
+          ? "Resolve the save conflict before listening."
+          : `Couldn't save your changes. ${outcome.message}`,
+    };
+  }, [autosave]);
+
   const followTestRun = useCallback(
     (runId: string) => {
       setTestDialog(null);
@@ -313,7 +325,7 @@ export function EditorWorkspace({
   );
 
   const sendChat = useCallback(
-    async (text: string, triggerNode: string): Promise<StartOutcome> => {
+    async (text: string, triggerNode: string, session: string): Promise<StartOutcome> => {
       const outcome = await autosave.flush();
       if (!outcome.ok) {
         return {
@@ -325,7 +337,10 @@ export function EditorWorkspace({
         };
       }
       setViewRunId(null);
-      return live.start({ trigger_node: triggerNode, input: [{ json: { message: text } }] });
+      return live.start({
+        trigger_node: triggerNode,
+        input: [{ json: { message: text, session } }],
+      });
     },
     [autosave, live, setViewRunId],
   );
@@ -685,6 +700,7 @@ export function EditorWorkspace({
           targetNodeName={narrow ? null : testDialog.targetNodeName ?? selectedNode?.name ?? null}
           initialTarget={testDialog.initialTarget ?? "all"}
           onStart={startFromDialog}
+          ensureSaved={ensureSaved}
           onTestEvent={followTestRun}
           onClose={() => setTestDialog(null)}
         />

@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
-import { ListenPanel, type StartOutcome } from "@/features/run-live";
+import { ListenPanel, type ListenSaveCheck, type StartOutcome } from "@/features/run-live";
 import type { Item, JsonObject, ManualRunRequest } from "@/lib/api/types";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -61,6 +61,8 @@ export interface TestRunDialogProps {
   /** Start on the single-step option, from the inspector's Test step. */
   initialTarget?: "all" | "step";
   onStart: (request: ManualRunRequest) => Promise<StartOutcome>;
+  /** Saves the draft before listening for a test event. */
+  ensureSaved?: () => Promise<ListenSaveCheck>;
   /** A test event started a run; follow it. */
   onTestEvent?: (runId: string, triggerNode: string) => void;
   onClose: () => void;
@@ -78,6 +80,7 @@ export function TestRunDialog({
   targetNodeName,
   initialTarget = "all",
   onStart,
+  ensureSaved,
   onTestEvent,
   onClose,
 }: TestRunDialogProps) {
@@ -229,6 +232,7 @@ export function TestRunDialog({
                     triggerNode={selected.id}
                     triggerName={selected.name}
                     onRun={onTestEvent}
+                    beforeListen={ensureSaved}
                   />
                 </div>
               ) : null}

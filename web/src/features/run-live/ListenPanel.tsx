@@ -27,15 +27,19 @@ export interface ListeningState {
   expired: boolean;
 }
 
+export type ListenSaveCheck = { ok: true } | { ok: false; message: string };
+
 export interface UseListeningOptions {
   /** Called when a test run appears while listening. */
   onRun?: (runId: string, triggerNode: string) => void;
+  /** Saves the draft first; listening does not start when it fails. */
+  beforeListen?: () => Promise<ListenSaveCheck>;
 }
 
 const POLL_MS = 2000;
 const TICK_MS = 500;
-/** The server's clock can be a little behind the browser's. */
-const CLOCK_SLACK_MS = 2000;
+/** Runs read per poll; enough to include the baseline and a new test run. */
+const POLL_LIMIT = 50;
 
 /** Waits up to 120 seconds for one test event of a trigger. */
 export function useListening(workflowId: string, triggerNode: string, options: UseListeningOptions = {}) {
@@ -47,12 +51,15 @@ export function useListening(workflowId: string, triggerNode: string, options: U
     expired: false,
   });
   const activeRef = useRef<Listening | null>(null);
-  const sinceRef = useRef(0);
+  // Runs that existed before listening started; a test event is a new run.
+  const baselineRef = useRef<Set<string>>(new Set());
   const aliveRef = useRef(true);
   const onRunRef = useRef(options.onRun);
+  const beforeRef = useRef(options.beforeListen);
   useEffect(() => {
     onRunRef.current = options.onRun;
-  }, [options.onRun]);
+    beforeRef.current = options.beforeListen;
+  }, [options.onRun, options.beforeListen]);
 
   const stopRemote = useCallback(() => {
     activeRef.current = null;
@@ -72,13 +79,24 @@ export function useListening(workflowId: string, triggerNode: string, options: U
   const start = useCallback(async () => {
     setState((old) => ({ ...old, starting: true, error: null, expired: false }));
     try {
+      // The server listens for the stored draft, so flush any unsaved edits first.
+      if (beforeRef.current) {
+        const saved = await beforeRef.current();
+        if (!aliveRef.current) return;
+        if (!saved.ok) {
+          setState((old) => ({ ...old, starting: false, error: saved.message }));
+          return;
+        }
+      }
+      const existing = await api.runs({ workflow_id: workflowId, limit: POLL_LIMIT });
+      if (!aliveRef.current) return;
+      baselineRef.current = new Set(existing.runs.map((run) => run.id));
       const listening = await api.listen(workflowId, triggerNode);
       if (!aliveRef.current) {
         void api.stopListening(workflowId).catch(() => {});
         return;
       }
       activeRef.current = listening;
-      sinceRef.current = Date.now();
       setState({
         listening,
         starting: false,
@@ -117,20 +135,20 @@ export function useListening(workflowId: string, triggerNode: string, options: U
     return () => clearInterval(id);
   }, [state.listening, stopRemote]);
 
-  // A test event starts a run outside this tab; find it and follow it.
+  // A test event starts a new test run for this trigger; find it and follow it.
   useEffect(() => {
     if (!state.listening) return;
-    const since = sinceRef.current;
     let cancelled = false;
     const poll = async () => {
       if (cancelled || !activeRef.current) return;
       try {
-        const page = await api.runs({ workflow_id: workflowId, limit: 5 });
+        const page = await api.runs({ workflow_id: workflowId, limit: POLL_LIMIT });
         if (cancelled || !activeRef.current) return;
-        const found = page.runs.find((run) => {
-          const created = Date.parse(run.created_at);
-          return Number.isFinite(created) && created >= since - CLOCK_SLACK_MS;
-        });
+        const known = baselineRef.current;
+        const found = page.runs.find(
+          (run) => !known.has(run.id) && run.mode === "test" && run.trigger_node === triggerNode,
+        );
+        for (const run of page.runs) known.add(run.id);
         if (found) {
           stopRemote();
           setState((old) => ({ ...old, listening: null, remaining: 0 }));
@@ -145,7 +163,7 @@ export function useListening(workflowId: string, triggerNode: string, options: U
       cancelled = true;
       clearInterval(id);
     };
-  }, [state.listening, stopRemote, workflowId]);
+  }, [state.listening, stopRemote, triggerNode, workflowId]);
 
   return { state, start, stop };
 }
@@ -156,11 +174,13 @@ export interface ListenPanelProps {
   triggerName: string;
   /** Called with a test run ID when a test event arrives. */
   onRun?: (runId: string, triggerNode: string) => void;
+  /** Saves the draft before listening; the error is shown if it fails. */
+  beforeListen?: () => Promise<ListenSaveCheck>;
 }
 
 /** Starts listening for one test event and shows its address and countdown. */
-export function ListenPanel({ workflowId, triggerNode, triggerName, onRun }: ListenPanelProps) {
-  const { state, start, stop } = useListening(workflowId, triggerNode, { onRun });
+export function ListenPanel({ workflowId, triggerNode, triggerName, onRun, beforeListen }: ListenPanelProps) {
+  const { state, start, stop } = useListening(workflowId, triggerNode, { onRun, beforeListen });
   const inputId = useId();
   const [copied, setCopied] = useState<"idle" | "copied" | "blocked">("idle");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);

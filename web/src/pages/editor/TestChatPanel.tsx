@@ -52,14 +52,25 @@ export async function readChatReply(detail: RunDetail): Promise<string> {
 export interface TestChatPanelProps {
   chatTrigger: { id: string; name: string; path: string };
   live: LiveState;
-  onSend: (text: string, triggerNode: string) => Promise<StartOutcome>;
+  onSend: (text: string, triggerNode: string, session: string) => Promise<StartOutcome>;
   onClose: () => void;
+}
+
+/** A fresh chat session ID, matching the public chat page. */
+export function newChatSession(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  } catch {
+    // Older browsers without randomUUID fall through.
+  }
+  return `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 /** A visitor chat beside the canvas; each message starts a draft run. */
 export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
+  const [session, setSession] = useState(newChatSession);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingRunId, setPendingRunId] = useState<string | null>(null);
@@ -79,15 +90,28 @@ export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPa
     setMessages((old) => [...old, { id, role, text: value }]);
   };
 
-  const active = pendingRunId !== null && live.runId === pendingRunId && isActive(live.status);
+  const active =
+    pendingRunId !== null && live.runId === pendingRunId && isActive(live.status) && !live.resultUnavailable;
 
   useEffect(() => {
     const runId = pendingRunId;
     if (!runId || live.runId !== runId) return;
-    if (!live.status || isActive(live.status)) return;
+    if (!live.status) return;
+    if (isActive(live.status) && !live.resultUnavailable) return;
     if (resolving.current === runId) return;
     resolving.current = runId;
     void (async () => {
+      if (live.resultUnavailable) {
+        resolving.current = null;
+        await Promise.resolve();
+        if (!alive.current) return;
+        add(
+          "error",
+          "The run ended, but its reply is not available. This workflow does not keep every finished run; set Save runs to save every run to read replies here.",
+        );
+        setPendingRunId((current) => (current === runId ? null : current));
+        return;
+      }
       try {
         const detail = live.detail?.id === runId ? live.detail : await api.run(runId);
         if (!alive.current) return;
@@ -110,7 +134,7 @@ export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPa
         if (alive.current) setPendingRunId((current) => (current === runId ? null : current));
       }
     })();
-  }, [live.detail, live.runId, live.status, pendingRunId]);
+  }, [live.detail, live.resultUnavailable, live.runId, live.status, pendingRunId]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -119,7 +143,7 @@ export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPa
     setSending(true);
     setError(null);
     try {
-      const outcome = await onSend(value, chatTrigger.id);
+      const outcome = await onSend(value, chatTrigger.id, session);
       if (!alive.current) return;
       if (!outcome.ok) {
         setError(outcome.message);
@@ -154,6 +178,7 @@ export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPa
                 onClick={() => {
                   setMessages([]);
                   setError(null);
+                  setSession(newChatSession());
                 }}
               >
                 New conversation
@@ -193,10 +218,7 @@ export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPa
               )}
             >
               {message.role === "error" ? <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
-              <span>
-                {message.role === "error" ? "Reply failed: " : null}
-                {message.text}
-              </span>
+              <span>{message.text}</span>
             </div>
           ))}
           {active ? (
