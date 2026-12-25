@@ -198,6 +198,9 @@ impl AppState {
                 max_concurrent_runs: config.max_concurrent_runs,
             },
         ));
+        // Set before recovery: a recovered continuation may reach a Wait or Approval
+        // step and create resume links before background services start.
+        engine.set_public_url(config.public_url.as_str());
 
         engine.recover().await?;
 
