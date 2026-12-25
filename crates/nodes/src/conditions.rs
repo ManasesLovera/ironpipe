@@ -1030,29 +1030,21 @@ impl CompiledRegex {
     fn is_match(&self, text: &str) -> bool {
         let chars: Vec<char> = text.chars().collect();
         let len = chars.len();
-        for start_idx in 0..=len {
-            if self.matches_from(&chars, start_idx) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn matches_from(&self, chars: &[char], start_idx: usize) -> bool {
         let mut current = Vec::new();
         let mut next = Vec::new();
         let mut visited = vec![0u32; self.states.len()];
         let mut stamp: u32 = 1;
 
+        // Seed the start state at position 0. StartAnchor still restricts `^`.
         self.add_state(
             self.start,
-            chars,
-            start_idx,
+            &chars,
+            0,
             &mut current,
             &mut visited,
             stamp,
         );
-        let mut pos = start_idx;
+        let mut pos = 0;
 
         loop {
             for &id in &current {
@@ -1060,7 +1052,7 @@ impl CompiledRegex {
                     return true;
                 }
             }
-            if pos >= chars.len() {
+            if pos >= len {
                 return false;
             }
             let ch = chars[pos];
@@ -1075,9 +1067,12 @@ impl CompiledRegex {
                 if let State::Char { matcher, next: dst } = &self.states[id]
                     && matcher.matches(ch)
                 {
-                    self.add_state(*dst, chars, pos, &mut next, &mut visited, stamp);
+                    self.add_state(*dst, &chars, pos, &mut next, &mut visited, stamp);
                 }
             }
+            // Unanchored search: also start a fresh match at every position.
+            // A leading `^` is enforced by StartAnchor, which only allows pos == 0.
+            self.add_state(self.start, &chars, pos, &mut next, &mut visited, stamp);
             if next.is_empty() {
                 return false;
             }
@@ -1204,6 +1199,13 @@ mod tests {
         let evil = "(a+)+$";
         let input = format!("{}b", "a".repeat(30));
         assert!(!evaluate_one(&cond(json!(input), "matches", json!(evil))).unwrap());
+
+        // Unanchored matching stays linear on long non-matching input.
+        let long = "a".repeat(100_000);
+        let started = std::time::Instant::now();
+        assert!(!evaluate_one(&cond(json!(long), "matches", json!(".*x"))).unwrap());
+        assert!(!evaluate_one(&cond(json!("b".repeat(100_000)), "matches", json!("a+b"))).unwrap());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

@@ -17,9 +17,8 @@ use ironpipe_core::{
 
 /// Generates a random, URL-safe trigger path with 192 bits of entropy.
 ///
-/// The server should call this when creating a trigger node whose `path` is empty,
+/// The server calls this when creating a trigger node whose `path` is empty,
 /// because a descriptor's fixed `default` cannot produce a random value.
-#[allow(dead_code)] // Re-export via `pub use triggers::random_trigger_path;` in `lib.rs`.
 #[must_use]
 pub fn random_trigger_path() -> String {
     let bytes: [u8; 24] = rand::random();

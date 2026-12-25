@@ -54,20 +54,46 @@ impl Node for StopNode {
         _input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
         let params = ctx.params(0).await?;
-        let message = params
-            .get("message")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("Workflow stopped by a Stop with error step.");
-        let code = params
-            .get("code")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("stopped");
+        let message = text_param(&params, "message", "Error message")?
+            .unwrap_or_else(|| "Workflow stopped by a Stop with error step.".to_owned());
+        let code = text_param(&params, "code", "Error code")?.unwrap_or_else(|| "stopped".to_owned());
         // NodeError::new always sets retryable = false.
         Err(NodeError::new(code, message))
+    }
+}
+
+fn value_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// Returns trimmed non-empty text, None for absent/null/blank, or a type error.
+fn text_param(params: &Value, key: &str, label: &str) -> Result<Option<String>, NodeError> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed.to_owned()))
+            }
+        }
+        Some(other) => Err(NodeError::new(
+            "type_mismatch",
+            format!(
+                "{label} must be text, not {}. Wrap it in an expression such as {{{{ \"{} \" + {} }}}}.",
+                value_kind(other),
+                key,
+                key
+            ),
+        )),
     }
 }
 
@@ -111,6 +137,24 @@ mod tests {
         assert_eq!(err.message, "Stopped: missing invoice");
         assert!(!err.retryable);
         assert!(node.outputs(&json!({})).is_empty());
+    }
+
+    #[tokio::test]
+    async fn wrong_type_message_is_reported() {
+        let node = StopNode::new();
+        let items = vec![Item::new(
+            json!({ "count": 3 }).as_object().unwrap().clone(),
+        )];
+        let spec = NodeSpec::new("stop", "logic.stop").with_params(json!({
+            "message": "{{ $json.count }}"
+        }));
+        let ctx = FakeContext::builder(spec)
+            .descriptor(node.descriptor())
+            .items(items)
+            .build();
+        let err = node.execute(&ctx, PortMap::new()).await.unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
+        assert!(err.message.contains("Error message"));
     }
 
     #[tokio::test]

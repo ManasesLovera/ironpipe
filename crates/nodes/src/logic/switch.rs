@@ -322,6 +322,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn missing_field_and_wrong_type_are_reported() {
+        let node = SwitchNode::new();
+        let rules = json!([
+            {
+                "name": "high",
+                "conditions": { "match": "all", "conditions": [{ "left": "{{ $json.score }}", "operator": "greater_or_equal", "right": 80 }] }
+            }
+        ]);
+
+        // Missing field resolves to null and fails the numeric comparison with a clear error.
+        let items = vec![item(json!({}))];
+        let missing_spec = NodeSpec::new("sw", "logic.switch")
+            .with_params(json!({ "match_mode": "first", "rules": rules }));
+        let ctx = FakeContext::builder(missing_spec)
+            .descriptor(node.descriptor())
+            .items(items.clone())
+            .build();
+        let err = node
+            .execute(&ctx, PortMap::from([(MAIN_PORT.to_owned(), items)]))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
+        assert!(err.message.contains("greater_or_equal"));
+
+        // Wrong parameter type for match_mode is rejected.
+        let items = vec![item(json!({ "score": 95 }))];
+        let wrong_spec = NodeSpec::new("sw", "logic.switch")
+            .with_params(json!({ "match_mode": "sometimes", "rules": rules }));
+        let ctx = FakeContext::builder(wrong_spec)
+            .descriptor(node.descriptor())
+            .items(items.clone())
+            .build();
+        let err = node
+            .execute(&ctx, PortMap::from([(MAIN_PORT.to_owned(), items)]))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "invalid_mode");
+    }
+
+    #[tokio::test]
     async fn empty_input_and_duplicate_name_error() {
         let node = SwitchNode::new();
         let spec = NodeSpec::new("sw", "logic.switch").with_params(json!({
