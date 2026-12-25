@@ -281,9 +281,16 @@ impl NodeContext for FakeContext {
         item_index: Option<usize>,
     ) -> Result<Value, NodeError> {
         let scope = self.scope(item_index.unwrap_or(0));
-        let output = self.engine.run(source, &scope).await?;
-        self.recorded().logs.extend(output.logs);
-        Ok(output.value)
+        match self.engine.run(source, &scope).await {
+            Ok(output) => {
+                self.recorded().logs.extend(output.logs);
+                Ok(output.value)
+            }
+            Err(mut error) => {
+                self.recorded().logs.append(&mut error.logs);
+                Err(error.into())
+            }
+        }
     }
 
     async fn run_workflow(

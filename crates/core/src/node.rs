@@ -163,7 +163,8 @@ pub trait NodeContext: Send + Sync {
     /// Decrypts a credential.
     async fn credential(&self, id: &str) -> Result<Credential, NodeError>;
 
-    /// Runs a script for one item, or for all items with `None`.
+    /// Runs a script for one item, or for all items with `None`. Its `console.log` lines
+    /// are added to the step's log, also when it fails.
     async fn run_script(&self, source: &str, item_index: Option<usize>)
     -> Result<Value, NodeError>;
 

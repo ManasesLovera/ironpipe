@@ -3,7 +3,7 @@ use std::{fmt, time::Duration};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::{store::StoreError, validate::Issue};
+use crate::{LogEntry, store::StoreError, validate::Issue};
 
 /// Why a step failed. The message is shown to the user and must not contain secrets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, thiserror::Error)]
@@ -117,6 +117,11 @@ pub struct ScriptError {
     pub line: Option<u32>,
     /// Column in the user's source, starting at 1.
     pub column: Option<u32>,
+    /// `console.log` lines written before the failure, in order. The conversion to
+    /// [`NodeError`] drops them, so a [`crate::NodeContext`] adds them to the step log
+    /// first.
+    #[serde(default)]
+    pub logs: Vec<LogEntry>,
 }
 
 impl ScriptError {
@@ -127,6 +132,7 @@ impl ScriptError {
             message: message.into(),
             line: None,
             column: None,
+            logs: Vec::new(),
         }
     }
 }

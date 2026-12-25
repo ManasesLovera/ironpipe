@@ -33,7 +33,7 @@ without waiting for the rest of the earlier wave.
 | [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-store` | todo |
 | [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-engine` | todo |
 | [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-logic-nodes` | todo |
-| [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-script-node` | todo |
+| [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-javascript-step` | done |
 | [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-node` | todo |
 | [09](tasks/09-ai-step.md) | AI client and AI step | 3 | 02 | `feat/09-ai-step` | todo |
 | [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-canvas` | todo |
@@ -75,6 +75,8 @@ without waiting for the rest of the earlier wave.
 
 - 2026-12-25: added the stored shape of every parameter kind, the condition operators, and the
   credential types, and clarified `$items` and `$steps`. Rust signatures did not change.
+- 2026-12-25: added `logs` to `ScriptError`, so `console.log` lines written before a script fails
+  reach the step log.
 
 ## Open problems
 
