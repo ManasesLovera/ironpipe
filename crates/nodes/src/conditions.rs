@@ -1036,14 +1036,7 @@ impl CompiledRegex {
         let mut stamp: u32 = 1;
 
         // Seed the start state at position 0. StartAnchor still restricts `^`.
-        self.add_state(
-            self.start,
-            &chars,
-            0,
-            &mut current,
-            &mut visited,
-            stamp,
-        );
+        self.add_state(self.start, &chars, 0, &mut current, &mut visited, stamp);
         let mut pos = 0;
 
         loop {

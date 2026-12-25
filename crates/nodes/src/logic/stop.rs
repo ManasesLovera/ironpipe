@@ -56,7 +56,8 @@ impl Node for StopNode {
         let params = ctx.params(0).await?;
         let message = text_param(&params, "message", "Error message")?
             .unwrap_or_else(|| "Workflow stopped by a Stop with error step.".to_owned());
-        let code = text_param(&params, "code", "Error code")?.unwrap_or_else(|| "stopped".to_owned());
+        let code =
+            text_param(&params, "code", "Error code")?.unwrap_or_else(|| "stopped".to_owned());
         // NodeError::new always sets retryable = false.
         Err(NodeError::new(code, message))
     }
