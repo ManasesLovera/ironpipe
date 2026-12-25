@@ -199,9 +199,9 @@ function Panel({
           className="min-w-0 flex-1 font-semibold"
           value={name ?? node.name}
           onChange={(e) => {
-            setName(e.target.value);
+            setName(e.currentTarget.value);
             // A blank name is never stored; leaving the field restores the old one.
-            if (e.target.value.trim()) onChange({ ...node, name: e.target.value });
+            if (e.currentTarget.value.trim()) onChange({ ...node, name: e.currentTarget.value });
           }}
           onBlur={() => setName(null)}
         />

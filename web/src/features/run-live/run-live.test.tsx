@@ -1,6 +1,6 @@
 import "@/components/app/test-env";
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api";
@@ -130,7 +130,9 @@ describe("listening for a test event", () => {
 
     render(<ListenPanel workflowId="wf" triggerNode="hook" triggerName="Orders hook" />);
     fireEvent.click(screen.getByRole("button", { name: "Listen for test event" }));
-    await act(async () => {});
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
     expect(screen.getByLabelText("Test event address")).toHaveValue("http://localhost:7878/hook-test/orders");
     expect(screen.getByText("Ends in 2:00")).toBeInTheDocument();
 
@@ -146,7 +148,9 @@ describe("listening for a test event", () => {
     // Listening again runs out on its own and stops on the server.
     stopListening.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Listen for test event" }));
-    await act(async () => {});
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(120_000);
     });
@@ -191,7 +195,9 @@ describe("listening for a test event", () => {
 
     render(<ListenPanel workflowId="wf" triggerNode="hook" triggerName="Orders hook" onRun={onRun} />);
     fireEvent.click(screen.getByRole("button", { name: "Listen for test event" }));
-    await act(async () => {});
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
     expect(runs).toHaveBeenCalled();
     expect(screen.getByLabelText("Test event address")).toBeInTheDocument();
 

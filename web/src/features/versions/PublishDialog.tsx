@@ -211,7 +211,7 @@ export function PublishDialog({
                   value={name}
                   placeholder={`Version ${nextNumber}`}
                   onChange={(event) => {
-                    setName(event.target.value);
+                    setName(event.currentTarget.value);
                     setNameTouched(true);
                     if (nameError) setNameError(undefined);
                   }}
@@ -229,7 +229,7 @@ export function PublishDialog({
                   value={description}
                   placeholder="Describe what changed and why."
                   rows={3}
-                  onChange={(event) => setDescription(event.target.value)}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
                 />
               )}
             </Field>

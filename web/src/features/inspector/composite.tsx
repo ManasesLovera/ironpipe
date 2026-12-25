@@ -44,7 +44,7 @@ function Cell({ label, value, expressions, onChange, onBlur }: {
           nodeId={nodeId}
         />
       ) : (
-        <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+        <Input aria-label={label} value={value} onChange={(e) => onChange(e.currentTarget.value)} onBlur={onBlur} />
       )}
     </div>
   );
@@ -104,7 +104,7 @@ function OperandInput({ label, value, operator, side, expressions, error, onChan
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
           value={text}
-          onChange={(e) => commit(e.target.value)}
+          onChange={(e) => commit(e.currentTarget.value)}
           onBlur={blur}
         />
       )}
@@ -241,8 +241,8 @@ function Options({ value, error, onChange, onBlur }: { value: string[]; error?: 
           {...control}
           value={text ?? value.join("\n")}
           onChange={(e) => {
-            setText(e.target.value);
-            onChange(e.target.value.split("\n").filter((line) => line.trim()));
+            setText(e.currentTarget.value);
+            onChange(e.currentTarget.value.split("\n").filter((line) => line.trim()));
           }}
           onBlur={() => {
             setText(null);
@@ -266,7 +266,7 @@ export function FormFieldRows({ path, label, hint, value, onChange }: RowsProps<
         const text = (key: "key" | "label" | "placeholder", title: string) => (
           <Field label={title} error={errorFor(`${at}.${key}`)}>
             {(control) => (
-              <Input {...control} value={row[key] ?? ""} onChange={(e) => set(i, { [key]: e.target.value })} onBlur={() => touch(`${at}.${key}`)} />
+              <Input {...control} value={row[key] ?? ""} onChange={(e) => set(i, { [key]: e.currentTarget.value })} onBlur={() => touch(`${at}.${key}`)} />
             )}
           </Field>
         );

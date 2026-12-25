@@ -196,7 +196,7 @@ export function TokensSettings() {
               value={name}
               autoComplete="off"
               onChange={(event) => {
-                setName(event.target.value);
+                setName(event.currentTarget.value);
                 clearErrors();
               }}
               onBlur={() => setTouched(true)}

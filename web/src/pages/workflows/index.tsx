@@ -230,7 +230,7 @@ export function WorkflowsPage() {
             type="search"
             value={search}
             placeholder="Search workflows"
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => setSearch(event.currentTarget.value)}
             className="pl-8 pr-8"
           />
           {search && (

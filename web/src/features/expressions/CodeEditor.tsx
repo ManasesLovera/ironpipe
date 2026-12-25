@@ -391,7 +391,7 @@ function ItemPicker({ value, count, onChange, label }: {
         value={value + 1}
         className="h-6 w-14 px-1.5 text-xs tabular-nums"
         onChange={(event) => {
-          const next = Number(event.target.value);
+          const next = Number(event.currentTarget.value);
           if (Number.isInteger(next) && next >= 1 && next <= count) onChange(next - 1);
         }}
       />

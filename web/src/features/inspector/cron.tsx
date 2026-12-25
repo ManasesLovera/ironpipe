@@ -63,7 +63,7 @@ export function CronInput({ control, value, timezone, onChange, onBlur }: {
 }) {
   return (
     <>
-      <Input {...control} className="font-mono" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+      <Input {...control} className="font-mono" spellcheck={false} value={value} onChange={(e) => onChange(e.currentTarget.value)} onBlur={onBlur} />
       {!isExpression(value) && <Preview cron={value} timezone={timezone} />}
     </>
   );

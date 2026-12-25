@@ -1,5 +1,5 @@
 /**
- * Starts the mock API in the browser. Run `VITE_MOCKS=true pnpm --filter web dev`.
+ * Starts the mock API in the browser. Run `VITE_MOCKS=true bun run --filter web dev`.
  * Only `main.tsx` imports this, and only in development, so it is not bundled.
  */
 export async function startMocks(): Promise<void> {

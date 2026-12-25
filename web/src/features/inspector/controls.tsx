@@ -25,11 +25,11 @@ export function PlainExpressionEditor(editor: ExpressionEditorProps) {
       {...props}
       className="max-h-80 font-mono text-sm"
       rows={language === "javascript" ? 10 : 3}
-      spellCheck={false}
-      onChange={(event) => onChange(event.target.value)}
+      spellcheck={false}
+      onChange={(event) => onChange(event.currentTarget.value)}
     />
   ) : (
-    <Input {...props} className="font-mono text-sm" spellCheck={false} onChange={(event) => onChange(event.target.value)} />
+    <Input {...props} className="font-mono text-sm" spellcheck={false} onChange={(event) => onChange(event.currentTarget.value)} />
   );
 }
 

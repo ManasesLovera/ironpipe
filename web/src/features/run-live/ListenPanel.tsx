@@ -183,13 +183,13 @@ export function ListenPanel({ workflowId, triggerNode, triggerName, onRun, befor
   const { state, start, stop } = useListening(workflowId, triggerNode, { onRun, beforeListen });
   const inputId = useId();
   const [copied, setCopied] = useState<"idle" | "copied" | "blocked">("idle");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => clearTimeout(timer.current ?? undefined), []);
 
   const copy = async () => {
     const url = state.listening?.url;
     if (!url) return;
-    clearTimeout(timer.current);
+    clearTimeout(timer.current ?? undefined);
     try {
       if (!navigator.clipboard) throw new Error("no clipboard");
       await navigator.clipboard.writeText(url);

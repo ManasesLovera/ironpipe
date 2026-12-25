@@ -178,8 +178,11 @@ function GeneralForm({ settings }: { settings: Settings }) {
     setSaveError(undefined);
   }
 
-  function updateField(key: FieldKey, value: string) {
-    if (busy) return;
+  function updateField(key: FieldKey, value: string, target?: HTMLInputElement | HTMLSelectElement) {
+    if (busy) {
+      if (target) target.value = values[key];
+      return;
+    }
     setDraft({ ...(draft ?? baseline), [key]: value });
     clearErrors();
   }
@@ -281,7 +284,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
             className={SELECT_CLASS}
             disabled={busy}
             value={values.timezone}
-            onChange={(event) => updateField("timezone", event.target.value)}
+            onChange={(event) => updateField("timezone", event.currentTarget.value, event.currentTarget)}
             onBlur={() => touch("timezone")}
           >
             {zones.map((zone) => (
@@ -308,7 +311,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
               step={1}
               disabled={busy}
               value={values.run_retention_days}
-              onChange={(event) => updateField("run_retention_days", event.target.value)}
+              onChange={(event) => updateField("run_retention_days", event.currentTarget.value, event.currentTarget)}
               onBlur={() => touch("run_retention_days")}
             />
           )}
@@ -328,7 +331,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
               step={1}
               disabled={busy}
               value={values.max_concurrent_runs}
-              onChange={(event) => updateField("max_concurrent_runs", event.target.value)}
+              onChange={(event) => updateField("max_concurrent_runs", event.currentTarget.value, event.currentTarget)}
               onBlur={() => touch("max_concurrent_runs")}
             />
           )}
@@ -348,7 +351,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
             autoComplete="off"
             disabled={busy}
             value={values.public_url}
-            onChange={(event) => updateField("public_url", event.target.value)}
+            onChange={(event) => updateField("public_url", event.currentTarget.value, event.currentTarget)}
             onBlur={() => touch("public_url")}
           />
         )}

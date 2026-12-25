@@ -1,7 +1,7 @@
 import "@/components/app/test-env";
 
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
@@ -121,7 +121,9 @@ describe("General settings", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
-    expect(screen.getByLabelText("Public URL")).toHaveValue("https://hooks.example.com");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Public URL")).toHaveValue("https://hooks.example.com"),
+    );
 
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
@@ -224,7 +226,7 @@ describe("General settings", () => {
     expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
 
     // A change sent directly while saving is ignored rather than discarded later.
-    fireEvent.change(retention, { target: { value: "7" } });
+    fireEvent.input(retention, { target: { value: "7" } });
     expect(retention).toHaveValue(14);
     expect(sent).toMatchObject({
       run_retention_days: 14,

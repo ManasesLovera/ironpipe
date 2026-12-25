@@ -82,7 +82,7 @@ function VariableEditorRow({
               autoFocus
               disabled={busy}
               value={editing.key}
-              onChange={(event) => onChange({ key: event.target.value })}
+              onChange={(event) => onChange({ key: event.currentTarget.value })}
               onBlur={onKeyBlur}
               onKeyDown={onKeyDown}
             />
@@ -94,7 +94,7 @@ function VariableEditorRow({
               {...control}
               disabled={busy}
               value={editing.value}
-              onChange={(event) => onChange({ value: event.target.value })}
+              onChange={(event) => onChange({ value: event.currentTarget.value })}
               onKeyDown={onKeyDown}
             />
           )}

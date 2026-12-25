@@ -23,15 +23,15 @@ function EditorFallback({
     "aria-describedby": describedBy,
     "aria-invalid": invalid,
     "aria-label": ariaLabel,
-    spellCheck: false,
-    autoCapitalize: "off",
+    spellcheck: false,
+    autoCapitalize: "off" as const,
     autoComplete: "off",
     className,
   };
   const control: ReactNode = multiline ? (
-    <textarea {...shared} rows={language === "javascript" ? 8 : 3} onChange={(event) => onChange(event.target.value)} />
+    <textarea {...shared} rows={language === "javascript" ? 8 : 3} onChange={(event) => onChange(event.currentTarget.value)} />
   ) : (
-    <input {...shared} onChange={(event) => onChange(event.target.value)} />
+    <input {...shared} onChange={(event) => onChange(event.currentTarget.value)} />
   );
   return (
     <div className="flex flex-col gap-1" aria-busy="true">

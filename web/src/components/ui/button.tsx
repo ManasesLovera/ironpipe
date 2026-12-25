@@ -34,25 +34,32 @@ const buttonVariants = cva(
   }
 )
 
-function Button({
-  className,
-  variant = "default",
-  size = "default",
-  asChild = false,
-  loading = false,
-  onClick,
-  children,
-  ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-    /** Keeps the label, shows a spinner, and blocks repeat clicks. */
-    loading?: boolean
-  }) {
+const Button = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentPropsWithoutRef<"button"> &
+    VariantProps<typeof buttonVariants> & {
+      asChild?: boolean
+      /** Keeps the label, shows a spinner, and blocks repeat clicks. */
+      loading?: boolean
+    }
+>(function Button(
+  {
+    className,
+    variant = "default",
+    size = "default",
+    asChild = false,
+    loading = false,
+    onClick,
+    children,
+    ...props
+  },
+  ref
+) {
   const Comp = asChild ? Slot.Root : "button"
 
   return (
     <Comp
+      ref={ref as never}
       data-slot="button"
       data-variant={variant}
       data-size={size}
@@ -76,6 +83,6 @@ function Button({
       )}
     </Comp>
   )
-}
+})
 
 export { Button, buttonVariants }

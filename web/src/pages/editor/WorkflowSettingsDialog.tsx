@@ -120,9 +120,9 @@ export function WorkflowSettingsDialog({
               <Input
                 {...control}
                 value={timezone}
-                spellCheck={false}
+                spellcheck={false}
                 disabled={readOnly}
-                onChange={(event) => setTimezone(event.target.value)}
+                onChange={(event) => setTimezone(event.currentTarget.value)}
                 onBlur={commitTimezone}
               />
             )}
@@ -138,7 +138,7 @@ export function WorkflowSettingsDialog({
                 inputMode="decimal"
                 value={timeout}
                 disabled={readOnly}
-                onChange={(event) => setTimeoutMs(event.target.value)}
+                onChange={(event) => setTimeoutMs(event.currentTarget.value)}
                 onBlur={commitTimeout}
               />
             )}

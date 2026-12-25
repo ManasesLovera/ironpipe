@@ -1,6 +1,6 @@
 # ironpipe
 
-A self-hosted workflow automation app, written in Rust with a React editor. The
+A self-hosted workflow automation app, written in Rust with a Preact editor. The
 goal is one binary with SQLite storage for a single owner.
 
 > [!IMPORTANT]
@@ -13,18 +13,28 @@ goal is one binary with SQLite storage for a single owner.
 - Rust, through [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the
   version.
 - A C compiler, to build QuickJS and SQLite.
-- [Node.js](https://nodejs.org/) 24.13 or later and [pnpm](https://pnpm.io/) 11.
+- [Bun](https://bun.sh/) 1.3.14 or later (`package.json` pins the exact version).
 - [`just`](https://github.com/casey/just).
 
 ## Build, run, and check
 
 ```bash
-just build   # build the editor, then the release binary
-just dev     # start the editor's development server
+just build   # build the editor with Bun, then the release binary
+just dev     # start the editor's development server with Bun
 just check   # formatting, lints, types, tests, and the web build
 just test    # Rust and web tests only
 just lint    # formatting, lints, and types only
 just e2e     # browser tests (there are none yet)
+```
+
+The `just` recipes use Bun for the frontend workspace. You can also run them directly:
+
+```bash
+bun install --frozen-lockfile
+bun run --filter web lint
+bun run --filter web typecheck
+bun run --filter web test
+bun run --filter web build
 ```
 
 The binary is `target/release/ironpipe`. For now it only reports its version and
@@ -50,7 +60,7 @@ available yet, so only the editor comes up, at the address Vite prints.
 | `crates/triggers` | Schedules and Telegram polling |
 | `crates/server` | HTTP API, services, public pages, and the embedded editor |
 | `crates/cli` | The `ironpipe` binary |
-| `web` | React editor |
+| `web` | Preact editor |
 | `e2e` | Playwright browser tests |
 | `plan` | Architecture and implementation plan |
 

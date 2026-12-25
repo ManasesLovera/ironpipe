@@ -10,7 +10,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw";

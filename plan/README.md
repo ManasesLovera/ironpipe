@@ -15,7 +15,7 @@ agents.
 
 ## Prerequisites
 
-Stable Rust, Node.js 24, pnpm, Git, a C compiler for QuickJS and SQLite, and `just`. On the
+Stable Rust, Bun, Git, a C compiler for QuickJS and SQLite, and `just`. On the
 original machine `just` was missing on 2026-12-25; ask the user before installing it.
 
 ## Orchestrator procedure

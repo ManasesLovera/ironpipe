@@ -64,7 +64,7 @@ function SetupForm({ codeRequired, required }: { codeRequired: boolean; required
 
   const bind = (key: keyof typeof values) => ({
     value: values[key],
-    onChange: (event: { target: { value: string } }) => setValues({ ...values, [key]: event.target.value }),
+    onChange: (event: { currentTarget: { value: string } }) => setValues({ ...values, [key]: event.currentTarget.value }),
     onBlur: () => setTouched((current) => ({ ...current, [key]: true })),
   });
 

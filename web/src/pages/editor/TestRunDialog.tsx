@@ -199,12 +199,12 @@ export function TestRunDialog({
                   <Textarea
                     {...control}
                     value={text}
-                    spellCheck={false}
+                    spellcheck={false}
                     className="max-h-48 font-mono text-sm"
                     placeholder="[]"
                     onChange={(event) => {
-                      setText(event.target.value);
-                      if (touched) validate(event.target.value);
+                      setText(event.currentTarget.value);
+                      if (touched) validate(event.currentTarget.value);
                     }}
                     onBlur={() => {
                       setTouched(true);

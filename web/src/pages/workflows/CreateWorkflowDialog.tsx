@@ -174,7 +174,7 @@ export function CreateWorkflowDialog({
   }
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
+    const file = event.currentTarget.files?.[0] ?? null;
     setSelectedFile(file);
     setParsedFile(null);
     setImportError(undefined);
@@ -296,7 +296,7 @@ export function CreateWorkflowDialog({
                       value={name}
                       placeholder="Order webhook"
                       onChange={(event) => {
-                        setName(event.target.value);
+                        setName(event.currentTarget.value);
                         if (nameError) setNameError(undefined);
                       }}
                       onBlur={() => setNameError(validateName(name))}
@@ -309,7 +309,7 @@ export function CreateWorkflowDialog({
                     <Input
                       {...control}
                       value={timezone}
-                      onChange={(event) => setTimezone(event.target.value)}
+                      onChange={(event) => setTimezone(event.currentTarget.value)}
                     />
                   )}
                 </Field>
