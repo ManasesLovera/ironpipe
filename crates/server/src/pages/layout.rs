@@ -7,7 +7,9 @@ use axum::{
     body::Body,
     http::{
         HeaderValue, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_FRAME_OPTIONS},
+        header::{
+            CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, REFERRER_POLICY, X_FRAME_OPTIONS,
+        },
     },
     response::Response,
 };
@@ -304,6 +306,9 @@ pub(crate) fn html_response(
     if let Ok(value) = HeaderValue::from_str(csp) {
         headers.insert(CONTENT_SECURITY_POLICY, value);
     }
+    // Public pages post their own forms; `no-referrer` makes Chromium send
+    // `Origin: null` on those posts, so keep referrers same-origin only.
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     if allow_framing {
         // Browsers use the CSP frame-ancestors list. An empty header keeps the
         // security middleware from adding its DENY default, which older browsers

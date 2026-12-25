@@ -67,10 +67,11 @@ function describeNodeChanges(before: WorkflowNode, after: WorkflowNode): string[
   if (Boolean(before.always_output) !== Boolean(after.always_output)) {
     changes.push("changed always-output setting");
   }
-  if (stableStringify(before.retry ?? null) !== stableStringify(after.retry ?? null)) {
+  const defaultRetry = { max_attempts: 1, delay_ms: 1000, backoff: "fixed" };
+  if (stableStringify(before.retry ?? defaultRetry) !== stableStringify(after.retry ?? defaultRetry)) {
     changes.push("changed retry settings");
   }
-  if ((before.timeout_ms ?? null) !== (after.timeout_ms ?? null)) {
+  if ((before.timeout_ms ?? 60_000) !== (after.timeout_ms ?? 60_000)) {
     changes.push("changed timeout");
   }
   if (stableStringify(before.mock_output ?? null) !== stableStringify(after.mock_output ?? null)) {

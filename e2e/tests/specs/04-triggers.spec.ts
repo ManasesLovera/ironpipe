@@ -543,15 +543,7 @@ test.describe("chat trigger", () => {
     await expect(page.getByRole("log", { name: "Conversation" })).toContainText("Private reply");
   });
 
-  // Known app bug reported to the orchestrator: the server sends
-  // Referrer-Policy: no-referrer, so Chromium posts the unlock form with
-  // `Origin: null` and the chat origin check answers "Requests from other
-  // origins are not allowed." This test asserts the expected browser behavior.
   test("shared password chat unlocks from the browser form", async ({ page, server }) => {
-    test.fail(
-      true,
-      "Known app bug: Chromium sends Origin: null on the unlock form POST because of Referrer-Policy: no-referrer, and the server rejects it.",
-    );
     const credential = await server.api.createCredential("Chat password", "bearer", {
       token: "let-me-in-token",
     });

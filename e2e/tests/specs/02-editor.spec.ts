@@ -448,20 +448,11 @@ test.describe("workflow editor", () => {
     const validation = await server.api.validateWorkflow(detail.draft);
     expect(validation.errors).toEqual([]);
   });
-  // Known app bug reported to the orchestrator: nodes added in the editor keep
-  // only the fields the user touched, while the server's canonical definition
-  // includes default retry/on_error/notes fields. The version history diff then
-  // treats a just-published draft as having unpublished changes. This test
-  // asserts the expected behavior.
   test("version history does not flag unpublished changes right after publishing", async ({
     page,
     server,
     signIn,
   }) => {
-    test.fail(
-      true,
-      "Known app bug: editor nodes lack default node fields, so hasUnpublishedChanges is true right after publishing.",
-    );
     await signIn(page);
     await page.goto(server.baseUrl);
     await page.getByRole("button", { name: "New workflow", exact: true }).first().click();
