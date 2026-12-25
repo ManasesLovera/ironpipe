@@ -1770,10 +1770,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "chrono-tz",
  "futures-util",
  "ironpipe-core",
  "proptest",
  "rand",
+ "reqwest",
  "serde_json",
  "sha2",
  "thiserror",
