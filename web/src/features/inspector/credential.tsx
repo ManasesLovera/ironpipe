@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -73,6 +73,8 @@ export function CredentialPicker({ control, type, value, onChange, onBlur }: {
   const { CredentialForm } = useForm();
   const client = useQueryClient();
   const [creating, setCreating] = useState(false);
+  // Mirrors `creating` synchronously, so a late save after closing is dropped.
+  const openCreate = useRef(false);
   const credentials = useQuery({ queryKey: ["credentials"], queryFn: ({ signal }) => api.credentials(signal) });
   const options = (credentials.data ?? []).filter((c) => c.type === type).map((c) => ({ value: c.id, label: c.name }));
   // A deleted or imported ID must not look like nothing is selected.
@@ -80,23 +82,28 @@ export function CredentialPicker({ control, type, value, onChange, onBlur }: {
     options.push({ value, label: credentials.data ? "Missing credential" : "Loading…" });
   }
 
+  const setOpen = (next: boolean) => {
+    openCreate.current = next;
+    setCreating(next);
+  };
   const created = (credential: Credential) => {
+    if (!openCreate.current) return;
     client.setQueryData<Credential[]>(["credentials"], (old = []) => [...old.filter((c) => c.id !== credential.id), credential]);
     void client.invalidateQueries({ queryKey: ["credentials"] });
     onChange(credential.id);
-    setCreating(false);
+    setOpen(false);
   };
 
   return (
     <>
       <Choice control={control} value={value} options={options} placeholder="Choose a credential" onChange={onChange} onBlur={onBlur} />
       {credentials.error && <p role="alert" className="text-xs text-destructive">{credentials.error.message}</p>}
-      <AddButton onClick={() => setCreating(true)}>New credential</AddButton>
-      <Dialog open={creating} onOpenChange={setCreating}>
+      <AddButton onClick={() => setOpen(true)}>New credential</AddButton>
+      <Dialog open={creating} onOpenChange={setOpen}>
         <DialogContent>
           <DialogTitle>New credential</DialogTitle>
           <DialogDescription>Secrets are stored encrypted and never shown again.</DialogDescription>
-          <CredentialForm type={type} onCancel={() => setCreating(false)} onCreated={created} />
+          <CredentialForm type={type} onCancel={() => setOpen(false)} onCreated={created} />
         </DialogContent>
       </Dialog>
     </>

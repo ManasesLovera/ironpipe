@@ -26,7 +26,12 @@ export function useForm() {
  * Text typed into a field whose stored value is not text. The draft stays while it
  * can't be stored, and blocks testing only while the field is on screen.
  */
-export function useDraft(stored: string, parse: (text: string) => { error: string } | { commit: () => void }) {
+export function useDraft(
+  stored: string,
+  parse: (text: string) => { error: string } | { commit: () => void },
+  /** Told the current parse error, so the field that owns it can show and link it. */
+  onError?: (message: string | null) => void,
+) {
   const { setInvalid } = useForm();
   const id = useId();
   const [draft, setDraft] = useState<{ text: string; error?: string } | null>(null);
@@ -39,6 +44,7 @@ export function useDraft(stored: string, parse: (text: string) => { error: strin
       const error = "error" in result ? result.error : undefined;
       setDraft({ text, error });
       setInvalid(id, error ?? null);
+      onError?.(error ?? null);
       if ("commit" in result) result.commit();
     },
     onBlur: () => setDraft((current) => (current?.error ? current : null)),

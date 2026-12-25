@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,25 +29,39 @@ const isItem = (value: unknown) => {
 export function StepSettings({ node, onChange }: { node: WorkflowNode; onChange: (node: WorkflowNode) => void }) {
   const retry = node.retry ?? DEFAULT_RETRY;
   const set = (patch: Partial<WorkflowNode>) => onChange({ ...node, ...patch });
+  const [delayError, setDelayError] = useState<string | null>(null);
+  const [timeoutError, setTimeoutError] = useState<string | null>(null);
 
-  const attempts = useDraft(String(retry.max_attempts), (text) => {
-    const value = Number(text);
-    return Number.isInteger(value) && value >= 1 && value <= 10
-      ? { commit: () => set({ retry: { ...retry, max_attempts: value } }) }
-      : { error: "Enter a whole number from 1 to 10." };
-  });
-  const mock = useDraft(node.mock_output ? JSON.stringify(node.mock_output, null, 2) : "", (text) => {
-    if (!text.trim()) return { commit: () => set({ mock_output: null }) };
-    try {
-      const items = JSON.parse(text) as Json;
-      if (Array.isArray(items) && items.every(isItem)) {
-        return { commit: () => set({ mock_output: items as unknown as Item[] }) };
+  const attempts = useDraft(
+    String(retry.max_attempts),
+    (text) => {
+      const value = Number(text);
+      return Number.isInteger(value) && value >= 1 && value <= 10
+        ? {
+            commit: () => {
+              // The delay field hides at 1 attempt; drop any error it left.
+              if (value <= 1) setDelayError(null);
+              set({ retry: { ...retry, max_attempts: value } });
+            },
+          }
+        : { error: "Enter a whole number from 1 to 10." };
+    },
+  );
+  const mock = useDraft(
+    node.mock_output ? JSON.stringify(node.mock_output, null, 2) : "",
+    (text) => {
+      if (!text.trim()) return { commit: () => set({ mock_output: null }) };
+      try {
+        const items = JSON.parse(text) as Json;
+        if (Array.isArray(items) && items.every(isItem)) {
+          return { commit: () => set({ mock_output: items as unknown as Item[] }) };
+        }
+      } catch {
+        // Reported below.
       }
-    } catch {
-      // Reported below.
-    }
-    return { error: 'Enter a list of items, such as [{"json": {"id": 1}}].' };
-  });
+      return { error: 'Enter a list of items, such as [{"json": {"id": 1}}].' };
+    },
+  );
 
   return (
     <>
@@ -59,9 +75,9 @@ export function StepSettings({ node, onChange }: { node: WorkflowNode; onChange:
       </Field>
       {retry.max_attempts > 1 && (
         <>
-          <Field label="Delay between attempts">
+          <Field label="Delay between attempts" error={delayError ?? undefined}>
             {(control) => (
-              <DurationInput control={control} label="Delay between attempts" value={retry.delay_ms} onChange={(ms) => set({ retry: { ...retry, delay_ms: ms ?? DEFAULT_RETRY.delay_ms } })} />
+              <DurationInput control={control} label="Delay between attempts" value={retry.delay_ms} onChange={(ms) => set({ retry: { ...retry, delay_ms: ms ?? DEFAULT_RETRY.delay_ms } })} onError={setDelayError} />
             )}
           </Field>
           <Field label="Backoff">
@@ -71,8 +87,8 @@ export function StepSettings({ node, onChange }: { node: WorkflowNode; onChange:
           </Field>
         </>
       )}
-      <Field label="Step timeout" hint="Leave empty for no step limit.">
-        {(control) => <DurationInput control={control} label="Step timeout" value={node.timeout_ms ?? null} onChange={(ms) => set({ timeout_ms: ms })} />}
+      <Field label="Step timeout" hint="Leave empty for no step limit." error={timeoutError ?? undefined}>
+        {(control) => <DurationInput control={control} label="Step timeout" value={node.timeout_ms ?? null} onChange={(ms) => set({ timeout_ms: ms })} onError={setTimeoutError} />}
       </Field>
       <CheckField
         label="Always output data"

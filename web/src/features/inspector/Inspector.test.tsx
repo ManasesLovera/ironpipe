@@ -1,9 +1,10 @@
 import "@/components/app/test-env";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
+import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -182,6 +183,39 @@ describe("parameter form", () => {
     expect(results.violations).toEqual([]);
   }, 30_000);
 
+  it("links draft errors for numbers and JSON to their fields", async () => {
+    const { user, node } = setup([
+      field("limit", "Limit", { type: "number" }, { required: true }),
+      field("count", "Count", { type: "number" }),
+      field("data", "Data", { type: "json" }),
+    ]);
+    const limit = screen.getByLabelText("Limit");
+    await user.click(limit);
+    await user.type(limit, "x");
+    await user.tab();
+    // While the draft is invalid, its message replaces any stored error.
+    expect(limit).toHaveAccessibleDescription("Enter a number.");
+    expect(screen.getAllByText(/Enter a number|Enter a value for Limit/)).toHaveLength(1);
+
+    const count = screen.getByLabelText("Count");
+    await user.click(count);
+    await user.type(count, "abc");
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(count).toHaveAccessibleDescription("Enter a number.");
+    await user.clear(count);
+    await user.type(count, "12");
+    expect(count).not.toHaveAttribute("aria-invalid");
+    expect(count).not.toHaveAccessibleDescription("Enter a number.");
+    expect(node().params.count).toBe(12);
+
+    const data = screen.getByLabelText("Data");
+    await user.click(data);
+    await user.type(data, "{{");
+    expect(data).toHaveAttribute("aria-invalid", "true");
+    expect(data).toHaveAccessibleDescription("Enter valid JSON.");
+    expect(screen.getAllByText("Enter valid JSON.")).toHaveLength(1);
+  });
+
   it("shows the server's problems for this step only", () => {
     setup([TEXT], { text: "x" }, {
       issues: [
@@ -208,6 +242,68 @@ describe("parameter form", () => {
     expect(node().params.wait).toBe(300_000);
   });
 
+  it("types decimal and negative condition values without rewriting them", async () => {
+    const { user, node } = setup([field("conditions", "Conditions", { type: "conditions" }, { required: true, expressions: true })]);
+    await user.click(screen.getByRole("button", { name: "Add condition" }));
+    const left = screen.getByLabelText("Value 1");
+    await user.click(left);
+    await user.keyboard("1.05");
+    expect(left).toHaveValue("1.05");
+    const right = screen.getByLabelText("Compare with 1");
+    await user.click(right);
+    await user.keyboard("-0.5");
+    expect(right).toHaveValue("-0.5");
+    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Add condition" }));
+    await user.click(screen.getByLabelText("Value 2"));
+    await user.keyboard("0.05");
+    await user.tab();
+    expect(node().params.conditions).toEqual({
+      match: "all",
+      conditions: [
+        { left: 1.05, operator: "equals", right: -0.5 },
+        { left: 0.05, operator: "equals", right: "" },
+      ],
+    });
+  });
+
+  it("converts the compared value when the operator changes", async () => {
+    const { user, node } = setup(
+      [field("conditions", "Conditions", { type: "conditions" }, { required: true, expressions: true })],
+      { conditions: { match: "all", conditions: [{ left: "{{ $json.status }}", operator: "equals", right: 503 }] } },
+    );
+    await choose(user, "Operator 1", "contains");
+    expect(screen.getByLabelText("Compare with 1")).toHaveValue("503");
+    expect(node().params.conditions).toEqual({
+      match: "all",
+      conditions: [{ left: "{{ $json.status }}", operator: "contains", right: "503" }],
+    });
+    await choose(user, "Operator 1", "is greater than");
+    expect(screen.getByLabelText("Compare with 1")).toHaveValue("503");
+    expect(node().params.conditions).toEqual({
+      match: "all",
+      conditions: [{ left: "{{ $json.status }}", operator: "greater", right: 503 }],
+    });
+  });
+
+  it("flags a compared value that does not fit the new operator", async () => {
+    const { user, node, onTest } = setup(
+      [field("conditions", "Conditions", { type: "conditions" }, { required: true, expressions: true })],
+      { conditions: { match: "all", conditions: [{ left: "{{ $json.status }}", operator: "contains", right: "abc" }] } },
+    );
+    await choose(user, "Operator 1", "is greater than");
+    const right = screen.getByLabelText("Compare with 1");
+    expect(right).toHaveValue("abc");
+    expect(right).toHaveAttribute("aria-invalid", "true");
+    expect(right).toHaveAccessibleDescription("Enter a number to compare.");
+    expect(node().params.conditions).toEqual({
+      match: "all",
+      conditions: [{ left: "{{ $json.status }}", operator: "greater", right: "abc" }],
+    });
+    await user.click(screen.getByRole("button", { name: "Test step" }));
+    expect(onTest).not.toHaveBeenCalled();
+  });
+
   it("keeps the type of condition values", () => {
     expect(parseOperand("10", "equals", "right")).toBe(10);
     expect(parseOperand('"10"', "equals", "right")).toBe("10");
@@ -231,6 +327,65 @@ describe("parameter form", () => {
     await user.click(within(dialog).getByRole("button", { name: "Create credential" }));
     expect(await screen.findByRole("combobox", { name: "Credential" })).toHaveTextContent("Hosted");
     expect(node().params.credential).toMatch(/^cred_/);
+  });
+
+  it("ignores a cURL import that finishes after the dialog closed", async () => {
+    let release = () => {};
+    server.use(
+      http.post(
+        "/api/import/curl",
+        () =>
+          new Promise<Response>((resolve) => {
+            release = () => resolve(HttpResponse.json({ params: { method: "POST", url: "https://late.example/api" } }));
+          }),
+      ),
+    );
+    const url = field("url", "URL", { type: "text" });
+    const { user, node } = setup([url], { url: "https://old.example" }, {}, "action.http");
+    await user.click(screen.getByRole("button", { name: "Import cURL" }));
+    type("cURL command", "curl https://late.example/api");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    type("URL", "https://edited.example");
+    await act(async () => {
+      release();
+    });
+    await act(async () => {});
+    expect(node().params).toEqual({ url: "https://edited.example" });
+  });
+
+  it("ignores a credential created after the dialog closed", async () => {
+    let release = () => {};
+    server.use(
+      http.post(
+        "/api/credentials",
+        () =>
+          new Promise<Response>((resolve) => {
+            release = () =>
+              resolve(
+                HttpResponse.json(
+                  { id: "cred_late", name: "Late", type: "ai", fields_set: ["base_url"], used_by: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
+                  { status: 201 },
+                ),
+              );
+          }),
+      ),
+    );
+    const { user, node } = setup([CREDENTIAL]);
+    await user.click(screen.getByRole("button", { name: "New credential" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(await within(dialog).findByLabelText("Credential name"), "Late");
+    await user.type(within(dialog).getByLabelText("Base URL"), "http://ai.test/v1");
+    await user.click(within(dialog).getByRole("button", { name: "Create credential" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await act(async () => {
+      release();
+    });
+    await act(async () => {});
+    expect(node().params.credential).toBeUndefined();
+    expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent("Late");
   });
 
   it("imports a cURL command into the HTTP step", async () => {

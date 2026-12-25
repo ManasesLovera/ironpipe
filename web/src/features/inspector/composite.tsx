@@ -4,11 +4,11 @@ import { useId, useState } from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { ConditionOperator, Conditions, FormFieldDefinition, KeyValue } from "@/lib/api";
+import type { ConditionOperator, Conditions, FormFieldDefinition, Json, KeyValue } from "@/lib/api";
 
 import { useForm, useRowKeys } from "./context";
 import { AddButton, CheckField, Choice, Group, RemoveButton, RowActions } from "./controls";
-import { formatOperand, parseOperand, UNARY } from "./params";
+import { coerceRight, formatOperand, parseOperand, UNARY } from "./params";
 
 interface RowsProps<Value> {
   path: string;
@@ -46,6 +46,69 @@ function Cell({ label, value, expressions, onChange, onBlur }: {
       ) : (
         <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
       )}
+    </div>
+  );
+}
+
+/**
+ * A condition operand. The typed text is kept while it may not match the stored
+ * value yet, such as `1.05` or `-0.5` on the way to a number, so nothing is
+ * rewritten under the cursor. It is parsed into the stored type as it is typed.
+ */
+function OperandInput({ label, value, operator, side, expressions, error, onChange, onBlur }: {
+  label: string;
+  value: Json | undefined;
+  operator: ConditionOperator;
+  side: "left" | "right";
+  expressions: boolean;
+  error?: string;
+  onChange: (value: Json) => void;
+  onBlur: () => void;
+}) {
+  const { ExpressionEditor, nodeId } = useForm();
+  const id = useId();
+  const errorId = `${id}-error`;
+  const [draft, setDraft] = useState<{ text: string; emitted: Json } | null>(null);
+  // An outside change, such as undo, replaces the draft.
+  const external = draft !== null && JSON.stringify(draft.emitted) !== JSON.stringify(value);
+  const text = draft && !external ? draft.text : formatOperand(value, operator, side);
+  const describedBy = error ? errorId : undefined;
+  const commit = (typed: string) => {
+    const parsed = parseOperand(typed, operator, side);
+    setDraft({ text: typed, emitted: parsed });
+    onChange(parsed);
+  };
+  const blur = () => {
+    setDraft(null);
+    onBlur();
+  };
+  return (
+    <div className="flex min-w-0 flex-1 basis-28 flex-col gap-1">
+      {expressions ? (
+        <ExpressionEditor
+          id={id}
+          aria-label={label}
+          aria-describedby={describedBy}
+          aria-invalid={error ? true : undefined}
+          value={text}
+          onChange={commit}
+          onBlur={blur}
+          language="expression"
+          multiline={false}
+          nodeId={nodeId}
+        />
+      ) : (
+        <Input
+          id={id}
+          aria-label={label}
+          aria-describedby={describedBy}
+          aria-invalid={error ? true : undefined}
+          value={text}
+          onChange={(e) => commit(e.target.value)}
+          onBlur={blur}
+        />
+      )}
+      {error && <p id={errorId} className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }
@@ -115,11 +178,13 @@ export function ConditionRows({ path, label, hint, value, onChange, expressions 
       />
       {list.map((row, i) => (
         <div key={rows.keys[i]} className="flex flex-wrap gap-2 rounded-md border p-2">
-          <Cell
+          <OperandInput
             label={`Value ${i + 1}`}
-            value={formatOperand(row.left, row.operator, "left")}
+            side="left"
+            value={row.left}
+            operator={row.operator}
             expressions={expressions}
-            onChange={(text) => set(i, { left: parseOperand(text, row.operator, "left") })}
+            onChange={(left) => set(i, { left })}
             onBlur={() => touch(path)}
           />
           <Choice
@@ -127,15 +192,25 @@ export function ConditionRows({ path, label, hint, value, onChange, expressions 
             className="min-w-0 flex-1 basis-28"
             value={row.operator}
             options={OPERATORS}
-            onChange={(operator) => set(i, { operator: operator as ConditionOperator })}
+            onChange={(next) => {
+              const operator = next as ConditionOperator;
+              // Keeps the right side usable by the operator now chosen.
+              const right = coerceRight(row.right, operator);
+              set(i, right === row.right ? { operator } : { operator, right });
+              touch(`${path}.conditions[${i}].right`);
+            }}
           />
           {!UNARY.has(row.operator) && (
-            <Cell
+            <OperandInput
+              key={row.operator}
               label={`Compare with ${i + 1}`}
-              value={formatOperand(row.right, row.operator, "right")}
+              side="right"
+              value={row.right}
+              operator={row.operator}
               expressions={expressions}
-              onChange={(text) => set(i, { right: parseOperand(text, row.operator, "right") })}
-              onBlur={() => touch(path)}
+              error={errorFor(`${path}.conditions[${i}].right`)}
+              onChange={(right) => set(i, { right })}
+              onBlur={() => touch(`${path}.conditions[${i}].right`)}
             />
           )}
           <RemoveButton label={`Remove condition ${i + 1}`} onClick={() => { rows.remove(i); emit(list.filter((_, j) => j !== i)); }} />

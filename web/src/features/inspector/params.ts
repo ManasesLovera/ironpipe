@@ -6,9 +6,17 @@ export const UNARY: ReadonlySet<ConditionOperator> = new Set([
   "exists", "not_exists", "is_empty", "is_not_empty", "is_true", "is_false",
 ]);
 
-/** Operators whose right side is always text. */
+/** Operators whose right side the engine reads as text. */
 const TEXTUAL: ReadonlySet<ConditionOperator> = new Set([
   "contains", "not_contains", "starts_with", "ends_with", "matches", "before", "after",
+]);
+/** Text operators that reject a right side that is not text. */
+const NEEDS_TEXT: ReadonlySet<ConditionOperator> = new Set([
+  "starts_with", "ends_with", "matches", "before", "after",
+]);
+/** Operators that reject a right side that is not a number. */
+const NUMERIC: ReadonlySet<ConditionOperator> = new Set([
+  "greater", "greater_or_equal", "less", "less_or_equal",
 ]);
 
 export const isExpression = (value: unknown): value is string =>
@@ -81,9 +89,45 @@ export function validateParams(
     } else if (kind.type === "conditions") {
       const { conditions = [] } = value as unknown as Partial<Conditions>;
       if (field.required && !conditions.length) errors[path] = "Add at least one condition.";
+      conditions.forEach((condition, i) => {
+        const operator = condition?.operator;
+        if (!operator) return;
+        const right = condition.right;
+        if (right === undefined || isExpression(right)) return;
+        const error = rightError(right, operator);
+        if (error) errors[`${path}.conditions[${i}].right`] = error;
+      });
     }
   }
   return errors;
+}
+
+/** Why the engine would reject this right operand, or `undefined` when it fits. */
+export function rightError(right: Json, operator: ConditionOperator): string | undefined {
+  if (NEEDS_TEXT.has(operator) && typeof right !== "string") return "Enter text to compare.";
+  if (NUMERIC.has(operator) && typeof right !== "number") return "Enter a number to compare.";
+  return undefined;
+}
+
+/**
+ * Converts a right operand when the operator changes, so a value typed for one
+ * operator still fits the next. A value that cannot fit is kept, and
+ * `rightError` flags it.
+ */
+export function coerceRight(right: Json | undefined, operator: ConditionOperator): Json | undefined {
+  if (right === undefined || isExpression(right) || UNARY.has(operator)) return right;
+  if (TEXTUAL.has(operator)) {
+    if (typeof right === "string") return right;
+    return typeof right === "number" || typeof right === "boolean" ? String(right) : right;
+  }
+  if (NUMERIC.has(operator)) {
+    if (typeof right === "number") return right;
+    if (typeof right === "string") {
+      const parsed = parseOperand(right, operator, "right");
+      if (typeof parsed === "number") return parsed;
+    }
+  }
+  return right;
 }
 
 /** How a condition operand reads in its input. Text that looks like JSON is quoted. */

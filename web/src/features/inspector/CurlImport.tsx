@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -10,27 +10,39 @@ import { api, type JsonObject } from "@/lib/api";
 export function CurlImport({ onImport }: { onImport: (params: JsonObject) => void }) {
   const [open, setOpen] = useState(false);
   const [command, setCommand] = useState("");
-  // A command can carry a token, so it is not kept after the import.
-  const run = useMutation({
-    mutationFn: api.importCurl,
-    gcTime: 0,
-    onSuccess: ({ params }) => {
-      onImport(params);
-      setOpen(false);
-      setCommand("");
-    },
-  });
+  // Counts opened and closed dialogs, so a late reply for one that closed is dropped.
+  const attempt = useRef(0);
+  const run = useMutation({ mutationFn: api.importCurl, gcTime: 0 });
+  const close = () => {
+    attempt.current += 1;
+    setOpen(false);
+    setCommand("");
+    run.reset();
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    run.mutate(command);
+    const id = ++attempt.current;
+    run.mutate(command, {
+      onSuccess: ({ params }) => {
+        // Applied only while this dialog is still open.
+        if (attempt.current !== id) return;
+        attempt.current += 1;
+        onImport(params);
+        setOpen(false);
+        setCommand("");
+      },
+    });
   };
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
-        setCommand("");
-        run.reset();
+        if (next) {
+          attempt.current += 1;
+          setOpen(true);
+        } else {
+          close();
+        }
       }}
     >
       <DialogTrigger asChild>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Field, type FieldControlProps } from "@/components/ui/field";
@@ -29,7 +29,9 @@ function ParamInput({ field, path, value, onChange }: {
   const { errorFor, touch, ExpressionEditor, nodeId, timezone } = useForm();
   const { kind, label } = field;
   const hint = field.help ?? undefined;
-  const error = errorFor(path);
+  // Half-typed input that can't be stored yet is shown in place of the stored error.
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const error = draftError ?? errorFor(path);
   const blur = () => touch(path);
   const text = typeof value === "string" ? value : "";
   // Also covers an imported expression in a list or conditions field, so it is not overwritten.
@@ -61,18 +63,20 @@ function ParamInput({ field, path, value, onChange }: {
       case "code":
         return labelled((control) => editor(control, "javascript", true));
       case "number":
-        return labelled((control) => <NumberInput control={control} value={value} onChange={onChange} onBlur={blur} />);
+        return labelled((control) => (
+          <NumberInput control={control} value={value} onChange={onChange} onError={setDraftError} onBlur={blur} />
+        ));
       case "boolean":
         return <CheckField label={label} hint={hint} error={error} checked={value === true} onChange={onChange} />;
       case "select":
         return labelled((control) => <Choice control={control} value={text} options={kind.value} onChange={onChange} onBlur={blur} />);
       case "json":
         return labelled((control) => (
-          <JsonInput control={control} value={value} expressions={field.expressions} onChange={onChange} onBlur={blur} />
+          <JsonInput control={control} value={value} expressions={field.expressions} onChange={onChange} onError={setDraftError} onBlur={blur} />
         ));
       case "duration":
         return labelled((control) => (
-          <DurationInput control={control} label={label} value={typeof value === "number" ? value : null} onChange={onChange} onBlur={blur} />
+          <DurationInput control={control} label={label} value={typeof value === "number" ? value : null} onChange={onChange} onError={setDraftError} onBlur={blur} />
         ));
       case "cron":
         return labelled((control) => <CronInput control={control} value={text} timezone={timezone} onChange={onChange} onBlur={blur} />);
