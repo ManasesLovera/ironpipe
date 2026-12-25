@@ -38,7 +38,7 @@ without waiting for the rest of the earlier wave.
 | [09](tasks/09-ai-step.md) | AI client and AI step | 3 | 02 | `feat/09-ai-client-and-ai-step` | done |
 | [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-canvas` | todo |
 | [18](tasks/18-inspector.md) | Step inspector and data viewer | 3 | 10 | `feat/18-inspector` | todo |
-| [19](tasks/19-workflow-list.md) | Workflow list and version screens | 3 | 10 | `feat/19-workflow-list` | todo |
+| [19](tasks/19-workflow-list.md) | Workflow list and version screens | 3 | 10 | `feat/19-workflow-list-and-version-screens` | done |
 | [11](tasks/11-durability.md) | Suspend, resume, recovery, and sub-workflows | 4 | 04, 05 | `feat/11-durability` | todo |
 | [12](tasks/12-cli-run.md) | Offline command line | 4 | 03, 04, 05, 06, 07, 08 | `feat/12-cli-run` | todo |
 | [13](tasks/13-server-base.md) | Server, authentication, and setup | 4 | 04, 05 | `feat/13-server-base` | todo |
