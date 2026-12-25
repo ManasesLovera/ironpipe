@@ -668,11 +668,11 @@ async fn oom_with_retained_memory_is_memory_while_throw_null_stays_runtime() {
 #[tokio::test]
 async fn lazy_items_allows_expression_when_total_items_exceed_memory_limit() {
     let eng = engine();
-    // Create ~20 MB of items across 200 entries (> 16 MB expression memory limit).
-    let payload = "x".repeat(100 * 1024);
-    let mut items = Vec::with_capacity(200);
+    // Create ~80 MiB of items (> 16 MiB expression limit and > 64 MiB script limit).
+    let payload = "x".repeat(16 * 1024 * 1024);
+    let mut items = Vec::with_capacity(6);
     items.push(json!({ "id": "first" }));
-    for _ in 1..200 {
+    for _ in 1..6 {
         items.push(json!({ "pad": payload }));
     }
     let scope = make_scope(items);
@@ -680,10 +680,8 @@ async fn lazy_items_allows_expression_when_total_items_exceed_memory_limit() {
     let val = eng.resolve(&json!("{{ $json.id }}"), &scope).await.unwrap();
     assert_eq!(val, json!("first"));
 
-    // Actually reading `$items` materializes it lazily and hits the memory limit.
-    let err = eng
-        .resolve(&json!("{{ $items.length }}"), &scope)
-        .await
-        .unwrap_err();
+    // Reading `$items` materializes it lazily and hits the 64 MiB memory limit
+    // well inside the 10 s script deadline even on a heavily loaded machine.
+    let err = eng.run("return $items.length;", &scope).await.unwrap_err();
     assert_eq!(err.kind, ScriptErrorKind::Memory);
 }
