@@ -36,7 +36,7 @@ without waiting for the rest of the earlier wave.
 | [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-javascript-step` | done |
 | [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-request-step` | done |
 | [09](tasks/09-ai-step.md) | AI client and AI step | 3 | 02 | `feat/09-ai-client-and-ai-step` | done |
-| [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-canvas` | todo |
+| [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-workflow-canvas` | done |
 | [18](tasks/18-inspector.md) | Step inspector and data viewer | 3 | 10 | `feat/18-inspector` | todo |
 | [19](tasks/19-workflow-list.md) | Workflow list and version screens | 3 | 10 | `feat/19-workflow-list-and-version-screens` | done |
 | [11](tasks/11-durability.md) | Suspend, resume, recovery, and sub-workflows | 4 | 04, 05 | `feat/11-durability` | todo |
