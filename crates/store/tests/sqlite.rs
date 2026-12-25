@@ -405,7 +405,7 @@ async fn query_plans_use_indexes() {
         ),
         (
             "chat_messages_session_idx",
-            "EXPLAIN QUERY PLAN SELECT role, content, created_at FROM chat_messages WHERE workflow_id = 'w' AND session_id = 's' ORDER BY id DESC LIMIT 20",
+            "EXPLAIN QUERY PLAN SELECT role, content, created_at FROM chat_messages WHERE workflow_id = 'w' AND session_id = 's' ORDER BY rowid DESC LIMIT 20",
         ),
     ];
 

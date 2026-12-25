@@ -159,7 +159,22 @@ pub(crate) async fn insert_run_tx(
 
     match res {
         Ok(_) => Ok(()),
-        Err(err) if is_foreign_key(&err) => Err(StoreError::not_found("workflow", run.workflow_id)),
+        Err(err) if is_foreign_key(&err) => {
+            let workflow_exists: Option<i64> =
+                sqlx::query_scalar("SELECT 1 FROM workflows WHERE id = ?")
+                    .bind(run.workflow_id.to_string())
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .map_err(map_sqlx)?;
+            if workflow_exists.is_some() {
+                match run.version_id {
+                    Some(version_id) => Err(StoreError::not_found("version", version_id)),
+                    None => Err(StoreError::not_found("workflow", run.workflow_id)),
+                }
+            } else {
+                Err(StoreError::not_found("workflow", run.workflow_id))
+            }
+        }
         Err(err) if is_unique(&err) => Err(StoreError::AlreadyExists("run")),
         Err(err) => Err(map_sqlx(err)),
     }

@@ -141,7 +141,7 @@ CREATE TABLE variables (
 );
 
 CREATE TABLE chat_messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT PRIMARY KEY NOT NULL,
     workflow_id TEXT NOT NULL REFERENCES workflows (id) ON DELETE CASCADE,
     session_id TEXT NOT NULL,
     role TEXT NOT NULL,
@@ -150,7 +150,7 @@ CREATE TABLE chat_messages (
 );
 
 CREATE INDEX chat_messages_session_idx
-    ON chat_messages (workflow_id, session_id, id);
+    ON chat_messages (workflow_id, session_id);
 
 CREATE TABLE schedule_state (
     workflow_id TEXT NOT NULL REFERENCES workflows (id) ON DELETE CASCADE,

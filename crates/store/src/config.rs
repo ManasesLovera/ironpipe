@@ -20,6 +20,13 @@ use crate::util::{
     map_unique, parse_chat_role, parse_id, text, to_json, to_ms, truncate,
 };
 
+fn chat_message_id(created_at: DateTime<Utc>) -> String {
+    let seconds = u64::try_from(created_at.timestamp()).unwrap_or(0);
+    let subsec = created_at.timestamp_subsec_nanos();
+    let timestamp = uuid::Timestamp::from_unix(uuid::ContextV7::new(), seconds, subsec);
+    uuid::Uuid::new_v7(timestamp).to_string()
+}
+
 fn decode_credential_meta(row: &SqliteRow) -> Result<CredentialMeta, StoreError> {
     Ok(CredentialMeta {
         id: parse_id(&text(row, "id")?)?,
@@ -235,15 +242,18 @@ impl ChatStore for SqliteStore {
     ) -> Result<(), StoreError> {
         let mut tx = self.begin_write().await?;
         for message in messages {
+            let created = truncate(message.created_at);
+            let id = chat_message_id(created);
             let res = sqlx::query(
-                "INSERT INTO chat_messages (workflow_id, session_id, role, content, created_at) \
-                 VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO chat_messages (id, workflow_id, session_id, role, content, created_at) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
             )
+            .bind(id)
             .bind(workflow.to_string())
             .bind(session)
             .bind(chat_role_text(message.role))
             .bind(&message.content)
-            .bind(to_ms(truncate(message.created_at)))
+            .bind(to_ms(created))
             .execute(&mut *tx)
             .await;
 
@@ -268,7 +278,7 @@ impl ChatStore for SqliteStore {
         let mut rows = sqlx::query(
             "SELECT role, content, created_at FROM chat_messages \
              WHERE workflow_id = ? AND session_id = ? \
-             ORDER BY id DESC LIMIT ?",
+             ORDER BY rowid DESC LIMIT ?",
         )
         .bind(workflow.to_string())
         .bind(session)

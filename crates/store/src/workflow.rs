@@ -266,9 +266,10 @@ impl WorkflowStore for SqliteStore {
             count_qb.push_bind(pattern);
             count_qb.push(" ESCAPE '\\'");
         }
+        let mut tx = self.reader().begin().await.map_err(map_sqlx)?;
         let total: i64 = count_qb
             .build_query_scalar()
-            .fetch_one(self.reader())
+            .fetch_one(&mut *tx)
             .await
             .map_err(map_sqlx)?;
 
@@ -294,9 +295,10 @@ impl WorkflowStore for SqliteStore {
 
         let rows = qb
             .build()
-            .fetch_all(self.reader())
+            .fetch_all(&mut *tx)
             .await
             .map_err(map_sqlx)?;
+        tx.commit().await.map_err(map_sqlx)?;
 
         let workflows = rows
             .iter()
