@@ -57,7 +57,7 @@ without waiting for the rest of the earlier wave.
 | [24](tasks/24-wait-approval.md) | Wait and Approval steps | 7 | 11, 13, 22 | `feat/24-wait-and-approval-steps` | done |
 | [37](tasks/37-preact-bun.md) | Migrate frontend to Preact and Bun | 7 | 10, 17, 18, 19, 26, 27, 28, 29 | `feat/37-preact-bun` | todo |
 | [30](tasks/30-e2e.md) | End-to-end tests | 8 | 12, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 37 | `test/30-e2e` | todo |
-| [34](tasks/34-operations.md) | Backup, retention, and monitoring | 8 | 12, 13, 15, 24 | `feat/34-operations` | todo |
+| [34](tasks/34-operations.md) | Backup, retention, and monitoring | 8 | 12, 13, 15, 24 | `feat/34-backup-retention-and-monitoring` | done |
 | [31](tasks/31-security.md) | Security review and fixes | 9 | 30 | `feat/31-security` | todo |
 | [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `perf/32-performance` | todo |
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `docs/33-examples-docs` | todo |

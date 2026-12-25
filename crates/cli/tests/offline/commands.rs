@@ -59,16 +59,20 @@ fn run_help_documents_flags_and_offline_rules() {
 }
 
 #[test]
-fn stub_commands_are_registered_and_report_their_stub_errors() {
+fn operation_commands_are_registered_and_have_help() {
     for name in ["backup", "restore", "doctor"] {
-        let out = run_args(&[name]);
-        assert_eq!(code(&out), 1, "{name}: {}", stderr_text(&out));
+        let out = run_args(&[name, "--help"]);
+        assert_eq!(code(&out), 0, "{name}: {}", stderr_text(&out));
         assert!(
-            stderr_text(&out).contains("not available yet"),
+            stdout_text(&out).contains("Usage:"),
             "{name}: {}",
-            stderr_text(&out)
+            stdout_text(&out)
         );
-        assert!(stdout_text(&out).is_empty());
+    }
+    // Missing required arguments are a usage error.
+    for name in ["backup", "restore"] {
+        let out = run_args(&[name]);
+        assert_eq!(code(&out), 2, "{name}: {}", stderr_text(&out));
     }
 }
 

@@ -64,6 +64,7 @@ impl ServeArgs {
 }
 
 pub(crate) fn run(args: &ServeArgs) -> Result<(), Box<dyn Error>> {
+    ironpipe_server::ops::logging::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -83,6 +84,7 @@ async fn serve(args: &ServeArgs) -> Result<(), Box<dyn Error>> {
 
     let bound = listener.local_addr()?;
     output::stderr_line(format!("ironpipe is listening on http://{bound}"));
+    tracing::info!(address = %bound, "server listening");
     if let Some(code) = state.setup_code() {
         output::stderr_line(format!("Setup code: {code}"));
         output::stderr_line(
