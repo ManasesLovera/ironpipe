@@ -178,7 +178,7 @@ function Panel({
   const column = "flex min-h-0 min-w-0 flex-col";
 
   return (
-    <FormContext
+    <FormContext.Provider
       value={{
         nodeId: node.id,
         timezone: typeof node.params.timezone === "string" && node.params.timezone ? node.params.timezone : timezone,
@@ -254,6 +254,6 @@ function Panel({
           <Button onClick={test} loading={testing}>Test step</Button>
         </footer>
       )}
-    </FormContext>
+    </FormContext.Provider>
   );
 }

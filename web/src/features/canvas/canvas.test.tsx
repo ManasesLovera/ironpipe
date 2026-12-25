@@ -66,13 +66,16 @@ describe("steps", () => {
   it("announce run changes together", async () => {
     const { view, editor } = open({ steps: [] });
     view.rerender(
-      <WorkflowCanvas
-        editor={editor}
-        steps={[
-          { node_id: "chat", status: "success", item_counts: { main: 2 } },
-          { node_id: "urgent", status: "running", item_counts: {} },
-        ]}
-      />,
+      <>
+        <WorkflowCanvas
+          editor={editor}
+          steps={[
+            { node_id: "chat", status: "success", item_counts: { main: 2 } },
+            { node_id: "urgent", status: "running", item_counts: {} },
+          ]}
+        />
+        <Toaster />
+      </>,
     );
     await waitFor(() => expect(announced()).toBe("Chat message: success. Is it urgent?: running."));
     expect(await screen.findByText("2 items")).toBeInTheDocument();

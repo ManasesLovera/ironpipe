@@ -14,14 +14,14 @@ dev: install
     set -euo pipefail
     trap 'kill 0' EXIT
     cargo run -p ironpipe-cli -- serve &
-    bun run --filter web dev
+    bun run --bun --filter web dev
 
 # Build the editor, then the binary that embeds it
 build: install
-    bun run --filter web build
+    bun run --bun --filter web build
     cargo build --release --locked
 
-# Run the Rust and web tests
+# Run the Rust and web tests (Vitest/jsdom runs under Node 24)
 test: install
     cargo test --workspace --all-features --locked
     bun run --filter web test
@@ -30,13 +30,13 @@ test: install
 lint: install
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-    bun run --filter web lint
-    bun run --filter web typecheck
+    bun run --bun --filter web lint
+    bun run --bun --filter web typecheck
 
 # Everything a change must pass
 check: lint test
-    bun run --filter web build
+    bun run --bun --filter web build
 
 # Run the browser tests against the real binary
 e2e: build
-    bun run --filter e2e test
+    bun run --bun --filter e2e test

@@ -281,7 +281,7 @@ describe("Inspector integration", () => {
 
     await user.click(await screen.findByRole("button", { name: "New credential" }));
     const dialog = await screen.findByRole("dialog", { name: "New credential" });
-    await user.type(within(dialog).getByLabelText("Name"), "Hosted");
+    await user.type(await within(dialog).findByLabelText("Name"), "Hosted");
     await user.type(within(dialog).getByLabelText("Base URL"), "http://ai.test/v1");
     await user.click(within(dialog).getByRole("button", { name: "Create credential" }));
 

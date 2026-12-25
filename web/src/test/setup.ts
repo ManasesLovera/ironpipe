@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import Module from "node:module";
-import * as preactCompat from "preact/compat";
+import * as preactCompat from "@/lib/preact-compat";
 import * as preactCompatClient from "preact/compat/client";
 import * as preactJsxDevRuntime from "preact/jsx-dev-runtime";
 import * as preactJsxRuntime from "preact/jsx-runtime";

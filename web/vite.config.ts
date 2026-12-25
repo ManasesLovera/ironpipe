@@ -6,17 +6,29 @@ import { defineConfig } from "vitest/config";
 
 const server = "http://127.0.0.1:7878";
 
+const preactCompatPath = fileURLToPath(new URL("./src/lib/preact-compat.ts", import.meta.url));
+
 const preactAliases = [
-  { find: /^react$/, replacement: "preact/compat" },
+  { find: /^react$/, replacement: preactCompatPath },
   { find: /^react-dom\/test-utils$/, replacement: "preact/test-utils" },
   { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
-  { find: /^react-dom$/, replacement: "preact/compat" },
+  { find: /^react-dom$/, replacement: preactCompatPath },
   { find: /^react\/jsx-runtime$/, replacement: "preact/jsx-runtime" },
   { find: /^react\/jsx-dev-runtime$/, replacement: "preact/jsx-dev-runtime" },
 ];
 
+const preactIdPlugin = {
+  name: "ironpipe-preact-unique-id",
+  enforce: "pre" as const,
+  resolveId(id: string, importer?: string) {
+    if (importer === preactCompatPath) return null;
+    if (id === "react" || id === "react-dom") return preactCompatPath;
+    return null;
+  },
+};
+
 export default defineConfig({
-  plugins: [preact(), tailwindcss()],
+  plugins: [preactIdPlugin, preact({ reactAliasesEnabled: false }), tailwindcss()],
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },

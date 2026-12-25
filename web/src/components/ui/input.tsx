@@ -6,7 +6,7 @@ const Input = React.forwardRef<
   React.ComponentPropsWithoutRef<"input">
 >(function Input({ className, type, autoFocus, ...props }, ref) {
   const localRef = React.useRef<HTMLInputElement | null>(null)
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (autoFocus) localRef.current?.focus()
   }, [autoFocus])
 

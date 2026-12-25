@@ -3,7 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -126,14 +126,20 @@ export function GeneralSettings() {
 
 function GeneralForm({ settings }: { settings: Settings }) {
   const queryClient = useQueryClient();
-  const baseline = toForm(settings);
   const [draft, setDraft] = useState<FormValues | null>(null);
+  const [savedBaseline, setSavedBaseline] = useState<FormValues | null>(null);
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [serverIssues, setServerIssues] = useState<Issue[]>([]);
   const [saveError, setSaveError] = useState<string>();
   const [restartRequired, setRestartRequired] = useState<(keyof Settings)[]>([]);
 
+  const fetchedBaseline = toForm(settings);
+  // Keep the just-saved baseline until useQuery re-renders with the updated cache entry.
+  const baseline =
+    savedBaseline && !sameForm(fetchedBaseline, savedBaseline)
+      ? savedBaseline
+      : fetchedBaseline;
   const values = draft ?? baseline;
   const dirty = draft !== null && !sameForm(draft, baseline);
 
@@ -149,7 +155,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
 
   // Kept in a ref so the blocker callback always reads the latest value.
   const dirtyRef = useRef(dirty);
-  useEffect(() => {
+  useLayoutEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
   const shouldBlock = useCallback(() => dirtyRef.current, []);
@@ -161,7 +167,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
   });
 
   // Also covers histories that do not wire the browser unload event.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -228,12 +234,14 @@ function GeneralForm({ settings }: { settings: Settings }) {
     const sentForm = values;
     save.mutate(payload, {
       onSuccess: (updated) => {
-        queryClient.setQueryData<Settings>(["settings"], {
+        const next: Settings = {
           timezone: updated.timezone,
           run_retention_days: updated.run_retention_days,
           public_url: updated.public_url,
           max_concurrent_runs: updated.max_concurrent_runs,
-        });
+        };
+        setSavedBaseline(toForm(next));
+        queryClient.setQueryData<Settings>(["settings"], next);
         void queryClient.invalidateQueries({ queryKey: ["settings"] });
         void queryClient.invalidateQueries({ queryKey: ["me"] });
         // Keep any edit made while the request was in flight.

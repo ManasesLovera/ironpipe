@@ -126,7 +126,7 @@ describe("run lists", () => {
     await chooseOption(user, "Status", "Failed");
     await waitFor(() => expect(search(router)).toContain("status=failed"));
     await waitFor(() => expect(screen.queryByRole("link", { name: "Open run run_ok" })).not.toBeInTheDocument());
-    expect(screen.getByRole("link", { name: "Open run run_failed" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open run run_failed" })).toBeInTheDocument();
 
     await chooseOption(user, "Mode", "Published");
     await waitFor(() => expect(search(router)).toContain("mode=published"));
@@ -135,7 +135,7 @@ describe("run lists", () => {
     expect(screen.getByLabelText("Mode")).toHaveTextContent("Published");
     expect(screen.queryByRole("link", { name: "Open run run_ok" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("link", { name: "Open run run_failed" }));
+    await user.click(await screen.findByRole("link", { name: "Open run run_failed" }));
     await waitFor(() => expect(pathname(router)).toBe("/runs/run_failed"));
     expect(search(router)).toContain("status=failed");
     expect(search(router)).toContain("mode=published");

@@ -578,7 +578,7 @@ const Canvas = forwardRef<CanvasHandle, Omit<WorkflowCanvasProps, "ref">>(functi
   ];
 
   return (
-    <CanvasContext value={context}>
+    <CanvasContext.Provider value={context}>
       <div
         ref={root}
         role="region"
@@ -754,6 +754,6 @@ const Canvas = forwardRef<CanvasHandle, Omit<WorkflowCanvasProps, "ref">>(functi
           }}
         />
       </div>
-    </CanvasContext>
+    </CanvasContext.Provider>
   );
 });

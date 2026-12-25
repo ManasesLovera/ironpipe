@@ -14,6 +14,8 @@ goal is one binary with SQLite storage for a single owner.
   version.
 - A C compiler, to build QuickJS and SQLite.
 - [Bun](https://bun.sh/) 1.3.14 or later (`package.json` pins the exact version).
+- [Node.js](https://nodejs.org/) 24, used only to run Vitest/jsdom unit tests
+  (until Bun supports the CJS `Module._load` alias used by `web/src/test/setup.ts`).
 - [`just`](https://github.com/casey/just).
 
 ## Build, run, and check
@@ -27,14 +29,15 @@ just lint    # formatting, lints, and types only
 just e2e     # browser tests (there are none yet)
 ```
 
-The `just` recipes use Bun for the frontend workspace. You can also run them directly:
+The `just` recipes use Bun (`--bun`) for the frontend workspace, with Node 24
+used only for `web test` (Vitest/jsdom). You can also run them directly:
 
 ```bash
 bun install --frozen-lockfile
-bun run --filter web lint
-bun run --filter web typecheck
+bun run --bun --filter web lint
+bun run --bun --filter web typecheck
 bun run --filter web test
-bun run --filter web build
+bun run --bun --filter web build
 ```
 
 The binary is `target/release/ironpipe`. For now it only reports its version and
