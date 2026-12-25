@@ -3,7 +3,7 @@
 The single source of truth for how ironpipe looks and behaves.
 
 - **Style:** Graphite. Neutral greys, a black or white primary action, color only for status.
-- **Stack:** React, Tailwind v4, shadcn/ui, React Flow, Lucide icons.
+- **Stack:** Preact, Bun, Tailwind v4, shadcn/ui, React Flow, Lucide icons.
 - **Themes:** light and dark, following the operating system by default.
 
 ## Principles
