@@ -155,7 +155,7 @@ async fn form_renders_every_field_type_and_escapes_all_owner_text() {
     assert!(text.contains("id=\"field-0\""));
     assert!(text.contains("<label class=\"check-label\" for=\"field-6\">"));
     assert!(text.contains("class=\"hp\""));
-    assert!(text.contains("name=\"website\""));
+    assert!(text.contains("name=\"__ironpipe_hp\""));
     assert!(text.contains("tabindex=\"-1\""));
 }
 
@@ -414,7 +414,7 @@ async fn form_honeypot_rate_limit_and_body_limit() {
 
     let spam = app
         .call(Method::POST, &format!("/form/{PATH}"))
-        .form(&[("name", "Bot"), ("website", "http://spam.example")])
+        .form(&[("name", "Bot"), ("__ironpipe_hp", "http://spam.example")])
         .send()
         .await;
     assert_eq!(spam.status, StatusCode::SEE_OTHER, "{}", spam.text);
@@ -511,6 +511,63 @@ async fn form_branding_and_responsive_accessibility_markup() {
     let fallback = app.get(&format!("/form/{PATH}")).await;
     assert!(!fallback.text.contains("javascript:alert"));
     assert!(!fallback.text.contains("--primary:not-a-color"));
+}
+
+#[tokio::test]
+async fn form_honeypot_does_not_collide_with_a_website_field() {
+    let app = TestApp::new().await;
+    let fields = vec![
+        json!({
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "placeholder": "",
+            "options": []
+        }),
+        json!({
+            "key": "website",
+            "label": "Website",
+            "type": "text",
+            "required": true,
+            "placeholder": "https://example.com",
+            "options": []
+        }),
+        json!({
+            "key": "__ironpipe_hp",
+            "label": "Reserved",
+            "type": "text",
+            "required": false,
+            "placeholder": "",
+            "options": []
+        }),
+    ];
+    let workflow_id = publish(&app, &params(fields, "message"), None).await;
+    let page = app.get(&format!("/form/{PATH}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(
+        page.text.matches("name=\"website\"").count(),
+        1,
+        "{}",
+        page.text
+    );
+    assert_eq!(page.text.matches("name=\"__ironpipe_hp\"").count(), 1);
+    assert!(!page.text.contains("Reserved"));
+
+    let response = app
+        .call(Method::POST, &format!("/form/{PATH}"))
+        .form(&[("name", "Ada"), ("website", "https://ada.example")])
+        .send()
+        .await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.text);
+    let runs = run_ids(&app, workflow_id).await;
+    assert_eq!(runs.len(), 1);
+    let stored = app.store.load_run(runs[0]).await.unwrap().unwrap();
+    assert_eq!(
+        stored.run.run.input[0].json["website"],
+        json!("https://ada.example")
+    );
+    assert!(!stored.run.run.input[0].json.contains_key("__ironpipe_hp"));
 }
 
 #[tokio::test]

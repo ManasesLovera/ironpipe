@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use axum::{
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{Path, Query, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
         header::{CACHE_CONTROL, CONTENT_TYPE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE},
     },
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use futures_util::{Stream, stream};
@@ -28,7 +28,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq as _;
-use tower_http::timeout::TimeoutLayer;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -38,6 +37,7 @@ use crate::{
         self,
         chat::{self, ChatAccess, ChatConfig},
         error_page,
+        form::HONEYPOT_FIELD,
         html::escape_json_for_stream,
         layout::{
             Branding, csp_plain, csp_scripted, html_response, render_page, render_page_with_class,
@@ -60,8 +60,10 @@ const CHAT_MESSAGE_WINDOW_SECS: i64 = 60;
 const UNLOCK_LIMIT: usize = 5;
 /// Window for password rate limiting in seconds.
 const UNLOCK_WINDOW_SECS: i64 = 60;
-/// Number of stored messages read to show history and avoid duplicate writes.
+/// Number of stored messages read to show history.
 const HISTORY_LIMIT: u32 = 1_000;
+/// Read the whole session when checking whether a run wrote its own messages.
+const DEDUPE_SNAPSHOT_LIMIT: u32 = u32::MAX;
 /// Lifetime of an in-memory completed chat turn.
 const TURN_TTL: Duration = Duration::from_secs(3600);
 /// Most chat turns kept in memory.
@@ -204,21 +206,67 @@ fn find_turn(workflow_id: WorkflowId, session: &str, run_id: Option<RunId>) -> O
 }
 
 pub(crate) fn router() -> axum::Router<AppState> {
-    let pages = axum::Router::new()
-        .route("/chat/{path}", get(show_chat).post(post_message))
-        .route("/chat/{path}/message", post(post_message))
-        .route("/chat/{path}/unlock", post(unlock))
-        .route("/chat/{path}/new", post(new_conversation))
-        .layer(DefaultBodyLimit::max(CHAT_BODY_LIMIT))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            CHAT_HTTP_TIMEOUT,
-        ));
-    let assets = axum::Router::new()
-        .route("/chat/{path}/events", get(events))
-        .route("/chat/{path}/chat.js", get(chat_script))
-        .route("/chat/{path}/embed.js", get(embed_script));
-    pages.merge(assets)
+    axum::Router::new().route("/chat/{*rest}", get(chat_get).post(chat_post))
+}
+
+fn timeout_response() -> Response {
+    StatusCode::REQUEST_TIMEOUT.into_response()
+}
+
+async fn with_timeout(future: impl std::future::Future<Output = Response>) -> Response {
+    match tokio::time::timeout(CHAT_HTTP_TIMEOUT, future).await {
+        Ok(response) => response,
+        Err(_) => timeout_response(),
+    }
+}
+
+async fn chat_get(
+    State(state): State<AppState>,
+    Path(raw): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    jar: CookieJar,
+) -> Response {
+    let rest = normalize_path(&raw);
+    if let Some(path) = rest.strip_suffix("/chat.js") {
+        let path = normalize_path(path);
+        return with_timeout(chat_script(state, path)).await;
+    }
+    if let Some(path) = rest.strip_suffix("/embed.js") {
+        let path = normalize_path(path);
+        return with_timeout(embed_script(state, path)).await;
+    }
+    if let Some(path) = rest.strip_suffix("/events") {
+        let path = normalize_path(path);
+        return events(state, path, query, jar).await;
+    }
+    with_timeout(show_chat(state, rest, query, jar)).await
+}
+
+async fn chat_post(
+    State(state): State<AppState>,
+    Path(raw): Path<String>,
+    client: ClientIp,
+    headers: HeaderMap,
+    jar: CookieJar,
+    body: Bytes,
+) -> Response {
+    if body.len() > CHAT_BODY_LIMIT {
+        return ApiError::body_too_large().into_response();
+    }
+    let rest = normalize_path(&raw);
+    if let Some(path) = rest.strip_suffix("/message") {
+        let path = normalize_path(path);
+        return with_timeout(post_message(state, path, client, headers, jar, body)).await;
+    }
+    if let Some(path) = rest.strip_suffix("/unlock") {
+        let path = normalize_path(path);
+        return with_timeout(unlock(state, path, client, headers, body)).await;
+    }
+    if let Some(path) = rest.strip_suffix("/new") {
+        let path = normalize_path(path);
+        return with_timeout(new_conversation(state, path, headers, jar)).await;
+    }
+    with_timeout(post_message(state, rest, client, headers, jar, body)).await
 }
 
 fn normalize_path(raw: &str) -> String {
@@ -261,18 +309,28 @@ fn read_session(jar: &CookieJar, resolved: &ResolvedTrigger, path: &str) -> Opti
         .filter(|value| valid_session_id(value))
 }
 
+fn cross_site_embed(state: &AppState, config: &ChatConfig) -> bool {
+    !config.allowed_origins.is_empty() && state.config().cookie_secure()
+}
+
 fn build_cookie(
     state: &AppState,
     name: String,
     value: String,
     path: String,
     max_age_secs: i64,
+    cross_site: bool,
 ) -> Cookie<'static> {
+    let same_site = if cross_site {
+        SameSite::None
+    } else {
+        SameSite::Lax
+    };
     let mut builder = Cookie::build((name, value))
         .path(path)
         .http_only(true)
-        .same_site(SameSite::Lax)
-        .secure(state.config().cookie_secure());
+        .same_site(same_site)
+        .secure(state.config().cookie_secure() || cross_site);
     if let Ok(max_age) = std::time::Duration::from_secs(max_age_secs.max(0) as u64).try_into() {
         builder = builder.max_age(max_age);
     }
@@ -284,6 +342,7 @@ fn session_cookie(
     resolved: &ResolvedTrigger,
     path: &str,
     session: &str,
+    cross_site: bool,
 ) -> Cookie<'static> {
     build_cookie(
         state,
@@ -291,6 +350,7 @@ fn session_cookie(
         session.to_owned(),
         base_path(path),
         30 * 24 * 60 * 60,
+        cross_site,
     )
 }
 
@@ -299,6 +359,7 @@ fn access_cookie(
     resolved: &ResolvedTrigger,
     path: &str,
     token: &str,
+    cross_site: bool,
 ) -> Cookie<'static> {
     build_cookie(
         state,
@@ -306,6 +367,7 @@ fn access_cookie(
         token.to_owned(),
         base_path(path),
         30 * 24 * 60 * 60,
+        cross_site,
     )
 }
 
@@ -436,12 +498,12 @@ async fn check_access(
 }
 
 async fn show_chat(
-    State(state): State<AppState>,
-    Path(raw_path): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    state: AppState,
+    path: String,
+    query: HashMap<String, String>,
     jar: CookieJar,
 ) -> Response {
-    let path = normalize_path(&raw_path);
+    let path = normalize_path(&path);
     let resolved = match resolve_chat(&state, &path).await {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return not_found(&state).await,
@@ -477,11 +539,12 @@ async fn show_chat(
         AccessCheck::Allowed => {}
     }
 
+    let cross_site = cross_site_embed(&state, &config);
     let (session, new_cookie) = match read_session(&jar, &resolved, &path) {
         Some(session) => (session, None),
         None => {
             let session = crate::auth::random_token();
-            let cookie = session_cookie(&state, &resolved, &path, &session);
+            let cookie = session_cookie(&state, &resolved, &path, &session, cross_site);
             (session, Some(cookie))
         }
     };
@@ -531,13 +594,13 @@ async fn show_chat(
 }
 
 async fn unlock(
-    State(state): State<AppState>,
-    Path(raw_path): Path<String>,
+    state: AppState,
+    path: String,
     client: ClientIp,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let path = normalize_path(&raw_path);
+    let path = normalize_path(&path);
     let resolved = match resolve_chat(&state, &path).await {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return not_found(&state).await,
@@ -615,17 +678,18 @@ async fn unlock(
     }
     limit::clear(&rate_key);
     let token = access_token(&secret, resolved.workflow_id, &path);
-    let cookie = access_cookie(&state, &resolved, &path, &token);
+    let cross_site = cross_site_embed(&state, &config);
+    let cookie = access_cookie(&state, &resolved, &path, &token, cross_site);
     with_cookie(redirect_to(&base), cookie)
 }
 
 async fn new_conversation(
-    State(state): State<AppState>,
-    Path(raw_path): Path<String>,
+    state: AppState,
+    path: String,
     headers: HeaderMap,
     jar: CookieJar,
 ) -> Response {
-    let path = normalize_path(&raw_path);
+    let path = normalize_path(&path);
     let resolved = match resolve_chat(&state, &path).await {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return not_found(&state).await,
@@ -657,19 +721,20 @@ async fn new_conversation(
         }
     }
     let session = crate::auth::random_token();
-    let cookie = session_cookie(&state, &resolved, &path, &session);
+    let cross_site = cross_site_embed(&state, &config);
+    let cookie = session_cookie(&state, &resolved, &path, &session, cross_site);
     with_cookie(StatusCode::NO_CONTENT.into_response(), cookie)
 }
 
 async fn post_message(
-    State(state): State<AppState>,
-    Path(raw_path): Path<String>,
+    state: AppState,
+    path: String,
     client: ClientIp,
     headers: HeaderMap,
     jar: CookieJar,
     body: Bytes,
 ) -> Response {
-    let path = normalize_path(&raw_path);
+    let path = normalize_path(&path);
     let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -743,11 +808,11 @@ async fn post_message(
         struct ChatBody {
             #[serde(default)]
             message: String,
-            #[serde(default)]
-            website: String,
+            #[serde(rename = "__ironpipe_hp", default)]
+            honeypot: String,
         }
         match serde_json::from_slice::<ChatBody>(&body) {
-            Ok(parsed) => (parsed.message, parsed.website),
+            Ok(parsed) => (parsed.message, parsed.honeypot),
             Err(_) => {
                 return error_response(
                     StatusCode::BAD_REQUEST,
@@ -763,7 +828,7 @@ async fn post_message(
         }
         (
             submitted.get("message").cloned().unwrap_or_default(),
-            submitted.get("website").cloned().unwrap_or_default(),
+            submitted.get(HONEYPOT_FIELD).cloned().unwrap_or_default(),
         )
     };
     let trimmed = message.trim();
@@ -843,11 +908,12 @@ async fn post_message(
         return redirect_to(&base);
     }
 
+    let cross_site = cross_site_embed(&state, &config);
     let (session, new_cookie) = match read_session(&jar, &resolved, &path) {
         Some(session) => (session, None),
         None => {
             let session = crate::auth::random_token();
-            let cookie = session_cookie(&state, &resolved, &path, &session);
+            let cookie = session_cookie(&state, &resolved, &path, &session, cross_site);
             (session, Some(cookie))
         }
     };
@@ -866,15 +932,15 @@ async fn post_message(
             return redirect_to(&format!("{base}?error=busy"));
         }
     };
-    let before_count = match state
+    let before_messages = match state
         .store()
-        .last_messages(resolved.workflow_id, &session, HISTORY_LIMIT)
+        .last_messages(resolved.workflow_id, &session, DEDUPE_SNAPSHOT_LIMIT)
         .await
     {
-        Ok(messages) => messages.len(),
+        Ok(messages) => Some(messages),
         Err(error) => {
             tracing::error!(%error, "could not read chat history before sending");
-            0
+            None
         }
     };
     let mut map = serde_json::Map::new();
@@ -932,7 +998,7 @@ async fn post_message(
             task_workflow,
             task_session,
             task_message,
-            before_count,
+            before_messages,
         )
         .await;
     });
@@ -992,7 +1058,7 @@ async fn run_turn(
     workflow_id: WorkflowId,
     session: String,
     user_message: String,
-    before_count: usize,
+    before_messages: Option<Vec<ChatMessage>>,
 ) {
     let mut result_fut = handle.result;
     let mut receiver_open = true;
@@ -1034,7 +1100,7 @@ async fn run_turn(
                 &session,
                 &user_message,
                 &reply,
-                before_count,
+                before_messages,
             )
             .await
             {
@@ -1098,19 +1164,17 @@ async fn persist_messages(
     session: &str,
     user_message: &str,
     reply: &str,
-    before_count: usize,
+    before_messages: Option<Vec<ChatMessage>>,
 ) -> Result<(), StoreError> {
-    let messages = state
+    let after_messages = state
         .store()
-        .last_messages(workflow_id, session, HISTORY_LIMIT)
+        .last_messages(workflow_id, session, DEDUPE_SNAPSHOT_LIMIT)
         .await?;
-    let already_saved = messages.len() >= before_count.saturating_add(2)
-        && messages.len() >= 2
-        && messages[messages.len() - 2].role == ChatRole::User
-        && messages[messages.len() - 2].content == user_message
-        && messages[messages.len() - 1].role == ChatRole::Assistant
-        && messages[messages.len() - 1].content == reply;
-    if already_saved {
+    if let Some(before_messages) = before_messages
+        && before_messages != after_messages
+    {
+        // The workflow wrote to this session itself, such as AI memory with a
+        // templated message. Do not append a second copy of the turn.
         return Ok(());
     }
     let now = state.clock().now();
@@ -1136,12 +1200,12 @@ async fn persist_messages(
 }
 
 async fn events(
-    State(state): State<AppState>,
-    Path(raw_path): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    state: AppState,
+    path: String,
+    query: HashMap<String, String>,
     jar: CookieJar,
 ) -> Response {
-    let path = normalize_path(&raw_path);
+    let path = normalize_path(&path);
     let resolved = match resolve_chat(&state, &path).await {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return not_found(&state).await,
@@ -1278,8 +1342,8 @@ where
     response
 }
 
-async fn chat_script(State(state): State<AppState>, Path(raw_path): Path<String>) -> Response {
-    let path = normalize_path(&raw_path);
+async fn chat_script(state: AppState, path: String) -> Response {
+    let path = normalize_path(&path);
     match resolve_chat(&state, &path).await {
         Ok(Some(_)) => {}
         Ok(None) => return script_not_found(),
@@ -1293,8 +1357,8 @@ async fn chat_script(State(state): State<AppState>, Path(raw_path): Path<String>
     )
 }
 
-async fn embed_script(State(state): State<AppState>, Path(raw_path): Path<String>) -> Response {
-    let path = normalize_path(&raw_path);
+async fn embed_script(state: AppState, path: String) -> Response {
+    let path = normalize_path(&path);
     let resolved = match resolve_chat(&state, &path).await {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return script_not_found(),
@@ -1387,7 +1451,7 @@ const CHAT_JS: &str = r##"(function () {
   var messages = document.getElementById("chat-messages");
   var statusLine = document.getElementById("chat-status");
   var errorBox = document.getElementById("chat-error");
-  var honeypot = document.getElementById("hp-website");
+  var honeypot = document.getElementById("hp-honeypot");
   var busy = false;
   var currentSource = null;
 
@@ -1516,7 +1580,7 @@ const CHAT_JS: &str = r##"(function () {
       bubble = makeBubble("assistant");
       showTyping(bubble);
     }
-    var body = JSON.stringify({ message: text, website: honeypot ? honeypot.value : "" });
+    var body = JSON.stringify({ message: text, "__ironpipe_hp": honeypot ? honeypot.value : "" });
     fetch(base + "/message", {
       method: "POST",
       credentials: "same-origin",

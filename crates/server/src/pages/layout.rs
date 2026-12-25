@@ -305,9 +305,10 @@ pub(crate) fn html_response(
         headers.insert(CONTENT_SECURITY_POLICY, value);
     }
     if allow_framing {
-        // Modern browsers prefer the CSP frame-ancestors list. Older ones still
-        // refuse framing outside this origin.
-        headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
+        // Browsers use the CSP frame-ancestors list. An empty header keeps the
+        // security middleware from adding its DENY default, which older browsers
+        // would honor instead.
+        headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static(""));
     }
     response
 }

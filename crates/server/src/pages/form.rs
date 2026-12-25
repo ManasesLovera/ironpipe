@@ -9,7 +9,7 @@ use super::html::escape;
 use super::layout::Branding;
 
 /// Name of the spam honeypot field. Real visitors never fill it.
-pub(crate) const HONEYPOT_FIELD: &str = "website";
+pub(crate) const HONEYPOT_FIELD: &str = "__ironpipe_hp";
 /// Most fields a form may define.
 const MAX_FIELDS: usize = 100;
 /// Most options a select field may offer.
@@ -185,7 +185,7 @@ fn parse_fields(raw: Option<&Value>) -> Vec<FormFieldDef> {
             .and_then(Value::as_str)
             .map(str::trim)
             .unwrap_or_default();
-        if key.is_empty() || !seen.insert(key.to_owned()) {
+        if key.is_empty() || key == HONEYPOT_FIELD || !seen.insert(key.to_owned()) {
             continue;
         }
         let kind = if object.get("hidden").and_then(Value::as_bool) == Some(true) {
@@ -639,7 +639,7 @@ pub(crate) fn render_form(
     }
     let _ = writeln!(
         html,
-        "<div class=\"hp\" aria-hidden=\"true\"><label for=\"hp-website\">Leave this empty</label><input type=\"text\" id=\"hp-website\" name=\"{HONEYPOT_FIELD}\" tabindex=\"-1\" autocomplete=\"off\"></div>"
+        "<div class=\"hp\" aria-hidden=\"true\"><label for=\"hp-honeypot\">Leave this empty</label><input type=\"text\" id=\"hp-honeypot\" name=\"{HONEYPOT_FIELD}\" tabindex=\"-1\" autocomplete=\"off\"></div>"
     );
     let _ = write!(
         html,

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use ironpipe_core::store::{ChatMessage, ChatRole};
 use serde_json::Value;
 
+use super::form::HONEYPOT_FIELD;
 use super::html::escape;
 use super::layout::Branding;
 
@@ -228,8 +229,9 @@ pub(crate) fn render_chat(
         "<div class=\"chat-composer\"><textarea id=\"chat-message\" name=\"message\" rows=\"2\" maxlength=\"4000\" required></textarea>",
     );
     html.push_str("<button type=\"submit\" id=\"chat-send\">Send</button></div>\n");
-    html.push_str(
-        "<div class=\"hp\" aria-hidden=\"true\"><label for=\"hp-website\">Leave this empty</label><input type=\"text\" id=\"hp-website\" name=\"website\" tabindex=\"-1\" autocomplete=\"off\"></div>\n",
+    let _ = writeln!(
+        html,
+        "<div class=\"hp\" aria-hidden=\"true\"><label for=\"hp-honeypot\">Leave this empty</label><input type=\"text\" id=\"hp-honeypot\" name=\"{HONEYPOT_FIELD}\" tabindex=\"-1\" autocomplete=\"off\"></div>"
     );
     html.push_str("</form>\n</section>");
     html
