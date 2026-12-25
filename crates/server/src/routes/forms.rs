@@ -249,7 +249,7 @@ async fn submit_form(
         run_id,
         workflow_id: resolved.workflow_id,
         version_id: Some(resolved.version_id),
-        definition: runnable_definition(&resolved),
+        definition: resolved.definition.clone(),
         trigger_node: resolved.node_id.clone(),
         mode: RunMode::Published,
         input: vec![Item::new(item)],
@@ -378,28 +378,6 @@ fn normalize_path(raw: &str) -> String {
 
 /// The published definition as the engine validates it.
 ///
-/// The form trigger's validator predates the server's hidden field support, so a
-/// hidden field is passed to the engine as plain text. The visitor still submits it
-/// as hidden data and workflows see the same item.
-fn runnable_definition(resolved: &ResolvedTrigger) -> ironpipe_core::Workflow {
-    let mut definition = resolved.definition.clone();
-    if let Some(node) = definition
-        .nodes
-        .iter_mut()
-        .find(|node| node.id == resolved.node_id)
-        && let Some(fields) = node.params.get_mut("fields").and_then(Value::as_array_mut)
-    {
-        for field in fields {
-            if let Some(object) = field.as_object_mut()
-                && object.get("type").and_then(Value::as_str) == Some("hidden")
-            {
-                object.insert("type".to_owned(), Value::String("text".to_owned()));
-            }
-        }
-    }
-    definition
-}
-
 fn form_action(path: &str) -> String {
     format!("/form/{path}")
 }
