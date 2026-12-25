@@ -392,6 +392,8 @@ fn blocking_classifies_ipv4_ipv6_mapped_and_embedded_addresses() {
         "2002:0a00:0001::1",
         "::ffff:127.0.0.1",
         "::ffff:10.0.0.1",
+        "::ffff:0:127.0.0.1",
+        "::ffff:0:10.0.0.1",
         "::ffff:169.254.169.254",
         "::127.0.0.1",
     ];
@@ -408,6 +410,7 @@ fn blocking_classifies_ipv4_ipv6_mapped_and_embedded_addresses() {
         "100.63.255.255",
         "100.128.0.1",
         "::ffff:8.8.8.8",
+        "::ffff:0:8.8.8.8",
         "2606:2800:220:1:248:1893:25c8:1946",
     ];
     for text in allowed {
@@ -867,6 +870,16 @@ fn curl_import_reports_malformed_commands() {
             .message
             .contains("seconds")
     );
+    assert!(
+        curl_error("curl -m 0 https://example.com/")
+            .message
+            .contains("longer than zero")
+    );
+    assert!(
+        curl_error("curl -X PROPFIND https://example.com/")
+            .message
+            .contains("PROPFIND")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1265,6 +1278,65 @@ async fn responses_parse_as_automatic_json_or_text_with_optional_metadata() {
     let ctx = context_with_client(params, vec![item(json!({}))]);
     let output = run_with(&ctx, vec![item(json!({}))]).await.unwrap();
     assert_eq!(output[0].json.get("body").unwrap(), &json!("{not json"));
+}
+
+#[tokio::test]
+async fn bodyless_responses_are_not_parsed_as_json() {
+    let server = MockServer::start().await;
+    Mock::given(match_method("HEAD"))
+        .and(path("/head"))
+        .respond_with(ResponseTemplate::new(200).insert_header("Content-Type", "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/no-content"))
+        .respond_with(ResponseTemplate::new(204).insert_header("Content-Type", "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/reset"))
+        .respond_with(ResponseTemplate::new(205).insert_header("Content-Type", "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/not-modified"))
+        .respond_with(ResponseTemplate::new(304).insert_header("Content-Type", "application/json"))
+        .mount(&server)
+        .await;
+
+    for response_type in [None, Some("json"), Some("text")] {
+        let expected = if response_type == Some("json") {
+            json!(null)
+        } else {
+            json!("")
+        };
+        let mut params = json!({
+            "method": "HEAD",
+            "url": format!("{}/head", server.uri()),
+            "include_status": true,
+        });
+        if let Some(kind) = response_type {
+            params["response_type"] = json!(kind);
+        }
+        let ctx = context_with_client(params, vec![item(json!({}))]);
+        let output = run_with(&ctx, vec![item(json!({}))]).await.unwrap();
+        assert_eq!(output[0].json["status"], 200);
+        assert_eq!(output[0].json["body"], expected, "{response_type:?} HEAD");
+
+        for path_suffix in ["no-content", "reset", "not-modified"] {
+            let mut params = json!({
+                "method": "DELETE",
+                "url": format!("{}/{path_suffix}", server.uri()),
+                "include_status": true,
+            });
+            if let Some(kind) = response_type {
+                params["response_type"] = json!(kind);
+            }
+            let ctx = context_with_client(params, vec![item(json!({}))]);
+            let output = run_with(&ctx, vec![item(json!({}))]).await.unwrap();
+            assert_eq!(
+                output[0].json["body"], expected,
+                "{response_type:?} {path_suffix}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

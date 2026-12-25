@@ -45,7 +45,8 @@ impl std::error::Error for BlockedAddress {}
 /// themselves through this client, so they can honor a per-step redirect setting, drop
 /// credentials when an origin changes, and check every hop.
 ///
-/// When `block_private_networks` is true, every request made with the client is refused
+/// When `block_private_networks` is true, system proxies are disabled so a proxy cannot
+/// bypass the checks, and every request made with the client is refused
 /// if it would reach a private, loopback, link-local, or otherwise reserved address. Host
 /// names are filtered after DNS resolution, so a mix of public and private answers keeps
 /// only the public ones. Literal addresses are refused before connecting by a proxy
@@ -148,6 +149,11 @@ fn is_blocked_v6(ip: Ipv6Addr) -> bool {
     let s = ip.segments();
     // NAT64 well-known prefix `64:ff9b::/96` embeds an IPv4 address.
     if s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+        let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
+        return is_blocked_v4(v4);
+    }
+    // Deprecated IPv4-translated `::ffff:0:0/96` (`::ffff:0:a.b.c.d`).
+    if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0xffff && s[5] == 0 {
         let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
         return is_blocked_v4(v4);
     }

@@ -967,6 +967,14 @@ fn parse_response_body(
     method: &Method,
     url: &Url,
 ) -> Result<Value, NodeError> {
+    // HEAD responses and 204, 205, and 304 answers have no body even when the headers
+    // still carry a JSON content type.
+    if body.is_empty() {
+        return Ok(match response_type {
+            ResponseType::Json => Value::Null,
+            ResponseType::Auto | ResponseType::Text => Value::String(String::new()),
+        });
+    }
     let parse_json = || {
         serde_json::from_slice::<Value>(body).map_err(|error| {
             NodeError::new(

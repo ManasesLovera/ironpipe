@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde_json::{Map, Value, json};
 
+use super::METHODS;
+
 const DEFAULT_REDIRECTS: u64 = 5;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const DEFAULT_CONCURRENCY: u64 = 4;
@@ -195,7 +197,7 @@ fn apply_long(
 ) -> Result<(), CurlImportError> {
     match name {
         "request" => {
-            parsed.method = Some(normalize_method(&value()?));
+            parsed.method = Some(normalize_method(&value()?)?);
         }
         "header" => add_header(parsed, &value()?)?,
         "data" | "data-ascii" | "data-binary" | "data-raw" => {
@@ -247,7 +249,7 @@ fn apply_long(
         }
         "max-time" => {
             let raw = value()?;
-            parsed.timeout_ms = Some(parse_seconds("--max-time", &raw)?);
+            parsed.timeout_ms = Some(parse_timeout_ms("--max-time", &raw)?);
         }
         "connect-timeout" => {
             let raw = value()?;
@@ -302,7 +304,7 @@ fn apply_long(
 
 fn apply_short(flag: char, value: &str, parsed: &mut Parsed) -> Result<(), CurlImportError> {
     match flag {
-        'X' => parsed.method = Some(normalize_method(value)),
+        'X' => parsed.method = Some(normalize_method(value)?),
         'H' => add_header(parsed, value)?,
         'd' => {
             if value.starts_with('@') {
@@ -314,7 +316,7 @@ fn apply_short(flag: char, value: &str, parsed: &mut Parsed) -> Result<(), CurlI
             parsed.data.push(value.to_owned());
         }
         'A' => push_header(parsed, "User-Agent", value),
-        'm' => parsed.timeout_ms = Some(parse_seconds("-m", value)?),
+        'm' => parsed.timeout_ms = Some(parse_timeout_ms("-m", value)?),
         'u' => return Err(auth_option("-u")),
         'b' => {
             return Err(CurlImportError::new(
@@ -365,8 +367,16 @@ fn auth_option(option: &str) -> CurlImportError {
     ))
 }
 
-fn normalize_method(method: &str) -> String {
-    method.trim().to_ascii_uppercase()
+fn normalize_method(method: &str) -> Result<String, CurlImportError> {
+    let method = method.trim().to_ascii_uppercase();
+    if METHODS.contains(&method.as_str()) {
+        Ok(method)
+    } else {
+        Err(CurlImportError::new(format!(
+            "The method {method} is not supported. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or \
+             OPTIONS."
+        )))
+    }
 }
 
 fn parse_u64(option: &str, value: &str) -> Result<u64, CurlImportError> {
@@ -375,6 +385,16 @@ fn parse_u64(option: &str, value: &str) -> Result<u64, CurlImportError> {
             "The option {option} needs a whole number, but it has \"{value}\"."
         ))
     })
+}
+
+fn parse_timeout_ms(option: &str, value: &str) -> Result<u64, CurlImportError> {
+    let millis = parse_seconds(option, value)?;
+    if millis == 0 {
+        return Err(CurlImportError::new(format!(
+            "The option {option} needs a timeout longer than zero seconds."
+        )));
+    }
+    Ok(millis)
 }
 
 fn parse_seconds(option: &str, value: &str) -> Result<u64, CurlImportError> {
