@@ -1,38 +1,47 @@
 //! The `logic.stop` step.
 
-use std::sync::LazyLock;
-
 use ironpipe_core::{
     MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
     ParamField, ParamKind, PortMap, async_trait,
 };
 use serde_json::Value;
 
-use crate::conditions::value_type_name;
+struct StopNode {
+    descriptor: NodeDescriptor,
+}
 
-static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
-    node_type: "logic.stop",
-    version: 1,
-    name: "Stop with error",
-    description: "Stops the workflow run with a custom error message.",
-    group: NodeGroup::Logic,
-    icon: "octagon-x",
-    inputs: vec![MAIN_PORT],
-    params: vec![
-        ParamField::new("message", "Error message", ParamKind::Text)
+impl StopNode {
+    fn new() -> Self {
+        let message = ParamField::new("message", "Error message", ParamKind::Text)
             .required()
             .expressions()
-            .default_value("Stopped by workflow."),
-    ],
-    safe_to_repeat: true,
-});
+            .once()
+            .help("Error message shown when the workflow stops here.");
 
-struct StopNode;
+        let code = ParamField::new("code", "Error code", ParamKind::Text)
+            .default_value("stopped")
+            .help("Optional machine-readable error code.");
+
+        Self {
+            descriptor: NodeDescriptor {
+                node_type: "logic.stop",
+                version: 1,
+                name: "Stop with error",
+                description: "Stops the workflow with a custom error that is not retried.",
+                group: NodeGroup::Logic,
+                icon: "octagon-x",
+                inputs: vec![MAIN_PORT],
+                params: vec![message, code],
+                safe_to_repeat: true,
+            },
+        }
+    }
+}
 
 #[async_trait]
 impl Node for StopNode {
     fn descriptor(&self) -> &NodeDescriptor {
-        &DESCRIPTOR
+        &self.descriptor
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
@@ -44,27 +53,27 @@ impl Node for StopNode {
         ctx: &dyn NodeContext,
         _input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        let resolved = ctx.params(0).await?;
-        let message = match resolved.get("message") {
-            Some(Value::String(text)) if !text.trim().is_empty() => text.clone(),
-            Some(Value::String(_)) | None => "Stopped by workflow.".to_owned(),
-            Some(other) => {
-                return Err(NodeError::new(
-                    "type_mismatch",
-                    format!(
-                        "Error message must be a string, got {}.",
-                        value_type_name(other)
-                    ),
-                ));
-            }
-        };
-        Err(NodeError::new("stopped", message))
+        let params = ctx.params(0).await?;
+        let message = params
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Workflow stopped by a Stop with error step.");
+        let code = params
+            .get("code")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("stopped");
+        // NodeError::new always sets retryable = false.
+        Err(NodeError::new(code, message))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(StopNode);
+    registry.register(StopNode::new());
 }
 
 #[cfg(test)]
@@ -74,40 +83,45 @@ mod tests {
 
     use super::*;
 
-    fn item(value: Value) -> Item {
-        Item::new(value.as_object().unwrap().clone())
+    #[test]
+    fn descriptor_snapshot() {
+        let node = StopNode::new();
+        insta::assert_json_snapshot!("stop_descriptor", node.descriptor());
     }
 
     #[tokio::test]
-    async fn stops_with_non_retryable_custom_message() {
-        let spec = NodeSpec::new("stop", "logic.stop")
-            .with_params(json!({ "message": "Order {{ $json.id }} failed validation." }));
+    async fn stops_with_custom_non_retryable_error() {
+        let node = StopNode::new();
+        let items = vec![Item::new(
+            json!({ "reason": "missing invoice" })
+                .as_object()
+                .unwrap()
+                .clone(),
+        )];
+        let spec = NodeSpec::new("stop", "logic.stop").with_params(json!({
+            "message": "Stopped: {{ $json.reason }}",
+            "code": "missing_data"
+        }));
         let ctx = FakeContext::builder(spec)
-            .descriptor(&DESCRIPTOR)
-            .items(vec![item(json!({ "id": 42 }))])
+            .descriptor(node.descriptor())
+            .items(items)
             .build();
-        let err = StopNode.execute(&ctx, PortMap::new()).await.unwrap_err();
-        assert_eq!(err.code, "stopped");
-        assert_eq!(err.message, "Order 42 failed validation.");
+        let err = node.execute(&ctx, PortMap::new()).await.unwrap_err();
+        assert_eq!(err.code, "missing_data");
+        assert_eq!(err.message, "Stopped: missing invoice");
         assert!(!err.retryable);
+        assert!(node.outputs(&json!({})).is_empty());
     }
 
     #[tokio::test]
-    async fn empty_input_and_missing_message_use_default() {
-        let spec = NodeSpec::new("stop", "logic.stop").with_params(json!({}));
-        let ctx = FakeContext::builder(spec).descriptor(&DESCRIPTOR).build();
-        let err = StopNode.execute(&ctx, PortMap::new()).await.unwrap_err();
+    async fn empty_params_uses_default_error() {
+        let node = StopNode::new();
+        let ctx = FakeContext::builder(NodeSpec::new("stop", "logic.stop"))
+            .descriptor(node.descriptor())
+            .build();
+        let err = node.execute(&ctx, PortMap::new()).await.unwrap_err();
         assert_eq!(err.code, "stopped");
-        assert_eq!(err.message, "Stopped by workflow.");
         assert!(!err.retryable);
-    }
-
-    #[tokio::test]
-    async fn wrong_type_message_returns_non_retryable_error() {
-        let spec = NodeSpec::new("stop", "logic.stop").with_params(json!({ "message": 123 }));
-        let ctx = FakeContext::builder(spec).descriptor(&DESCRIPTOR).build();
-        let err = StopNode.execute(&ctx, PortMap::new()).await.unwrap_err();
-        assert_eq!(err.code, "type_mismatch");
-        assert!(!err.retryable);
+        assert!(!err.message.is_empty());
     }
 }

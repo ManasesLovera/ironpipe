@@ -1,71 +1,81 @@
 //! The `trigger.chat` step.
 
-use std::sync::LazyLock;
-
 use ironpipe_core::{
-    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
-    ParamField, ParamIssue, ParamKind, PortMap, async_trait,
+    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeOutcome, NodeRegistry, ParamField,
+    ParamIssue, ParamKind, PortMap, SelectOption, async_trait,
 };
 use serde_json::{Value, json};
 
-use super::{pass_through, select_kind, validate_path, validate_select};
+use super::{pass_through, trigger_descriptor, trigger_path_field, validate_trigger_path};
 
-const ACCESS_MODES: &[&str] = &["public", "password"];
+struct ChatTrigger {
+    descriptor: NodeDescriptor,
+}
 
-static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
-    node_type: "trigger.chat",
-    version: 1,
-    name: "Chat trigger",
-    description: "Starts a workflow when a visitor sends a message on a chat page.",
-    group: NodeGroup::Trigger,
-    icon: "message-circle",
-    inputs: Vec::new(),
-    params: vec![
-        ParamField::new("path", "Path", ParamKind::Text)
-            .required()
-            .once()
-            .help(
-                "Unique URL segment for /chat/<path>. Generated randomly when a trigger is \
-                 created; use letters, numbers, hyphens, or underscores.",
-            ),
-        ParamField::new("title", "Title", ParamKind::Text).default_value("Chat"),
-        ParamField::new("welcome_message", "Welcome message", ParamKind::LongText)
-            .default_value(""),
-        ParamField::new(
+impl ChatTrigger {
+    fn new() -> Self {
+        let welcome_message =
+            ParamField::new("welcome_message", "Welcome message", ParamKind::LongText)
+                .default_value("")
+                .help("First message shown when a visitor opens the chat.");
+
+        let access = ParamField::new(
             "access",
             "Access",
-            select_kind(&[("public", "Public"), ("password", "Shared password")]),
-        )
-        .default_value("public"),
-        ParamField::new(
-            "access_credential",
-            "Password credential",
-            ParamKind::Credential("header"),
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "public",
+                    label: "Public",
+                },
+                SelectOption {
+                    value: "password",
+                    label: "Shared password",
+                },
+            ]),
         )
         .required()
-        .help("Stores the shared password without putting a secret in the workflow file.")
-        .show_when("access", vec![json!("password")]),
-        ParamField::new("allowed_origins", "Allowed embed origins", ParamKind::Text)
-            .default_value("")
-            .help("Comma-separated origins allowed to embed the chat widget."),
-    ],
-    safe_to_repeat: true,
-});
+        .default_value("public");
 
-struct ChatTrigger;
+        let password_credential = ParamField::new(
+            "password_credential",
+            "Password credential",
+            ParamKind::Credential("bearer"),
+        )
+        .required()
+        .help("Credential whose token is used as the shared chat password.")
+        .show_when("access", vec![json!("password")]);
+
+        let allowed_origins =
+            ParamField::new("allowed_origins", "Allowed origins", ParamKind::Text)
+                .default_value("")
+                .help("Comma-separated origins allowed to embed the chat widget.");
+
+        Self {
+            descriptor: trigger_descriptor(
+                "trigger.chat",
+                "Chat",
+                "Starts a workflow when a visitor sends a message in the public chat page.",
+                "message-square",
+                vec![
+                    trigger_path_field(),
+                    welcome_message,
+                    access,
+                    password_credential,
+                    allowed_origins,
+                ],
+            ),
+        }
+    }
+}
 
 #[async_trait]
 impl Node for ChatTrigger {
     fn descriptor(&self) -> &NodeDescriptor {
-        &DESCRIPTOR
+        &self.descriptor
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
-        let mut issues = validate_path(params, "path");
-        if let Some(issue) = validate_select(params, "access", ACCESS_MODES) {
-            issues.push(issue);
-        }
-        issues
+        validate_trigger_path(params)
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
@@ -77,11 +87,11 @@ impl Node for ChatTrigger {
         _ctx: &dyn NodeContext,
         input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        pass_through(input)
+        Ok(pass_through(input))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(ChatTrigger);
+    registry.register(ChatTrigger::new());
 }

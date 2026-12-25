@@ -1,115 +1,156 @@
 //! The `trigger.webhook` step.
 
-use std::sync::LazyLock;
-
 use ironpipe_core::{
-    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
-    ParamField, ParamIssue, ParamKind, PortMap, async_trait,
+    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeOutcome, NodeRegistry, ParamField,
+    ParamIssue, ParamKind, PortMap, SelectOption, async_trait,
 };
 use serde_json::{Value, json};
 
-use super::{pass_through, select_kind, validate_path, validate_select};
+use super::{pass_through, trigger_descriptor, trigger_path_field, validate_trigger_path};
 
-const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
-const AUTH_MODES: &[&str] = &["none", "basic", "header", "hmac"];
-const RESPONSE_MODES: &[&str] = &["immediate", "last_step", "respond_step"];
+struct WebhookTrigger {
+    descriptor: NodeDescriptor,
+}
 
-static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
-    node_type: "trigger.webhook",
-    version: 1,
-    name: "Webhook trigger",
-    description: "Starts a workflow when an HTTP request arrives.",
-    group: NodeGroup::Trigger,
-    icon: "webhook",
-    inputs: Vec::new(),
-    params: vec![
-        ParamField::new("path", "Path", ParamKind::Text)
-            .required()
-            .once()
-            .help(
-                "Unique URL segment for /hook/<path>. Generated randomly when a trigger is \
-                 created; use letters, numbers, hyphens, or underscores.",
-            ),
-        ParamField::new(
+impl WebhookTrigger {
+    fn new() -> Self {
+        let method = ParamField::new(
             "method",
             "HTTP method",
-            select_kind(&[
-                ("GET", "GET"),
-                ("POST", "POST"),
-                ("PUT", "PUT"),
-                ("PATCH", "PATCH"),
-                ("DELETE", "DELETE"),
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "POST",
+                    label: "POST",
+                },
+                SelectOption {
+                    value: "GET",
+                    label: "GET",
+                },
+                SelectOption {
+                    value: "PUT",
+                    label: "PUT",
+                },
+                SelectOption {
+                    value: "PATCH",
+                    label: "PATCH",
+                },
+                SelectOption {
+                    value: "DELETE",
+                    label: "DELETE",
+                },
+                SelectOption {
+                    value: "ANY",
+                    label: "Any method",
+                },
             ]),
         )
         .required()
-        .default_value("POST"),
-        ParamField::new(
-            "auth",
+        .default_value("POST");
+
+        let authentication = ParamField::new(
+            "authentication",
             "Authentication",
-            select_kind(&[
-                ("none", "None"),
-                ("basic", "Basic auth"),
-                ("header", "Header token"),
-                ("hmac", "HMAC signature"),
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "none",
+                    label: "None",
+                },
+                SelectOption {
+                    value: "basic",
+                    label: "Basic auth",
+                },
+                SelectOption {
+                    value: "header",
+                    label: "Header token",
+                },
+                SelectOption {
+                    value: "hmac",
+                    label: "HMAC signature",
+                },
             ]),
         )
-        .default_value("none"),
-        ParamField::new(
-            "credential_basic",
-            "Basic auth credential",
+        .required()
+        .default_value("none");
+
+        let auth_credential = ParamField::new(
+            "auth_credential",
+            "Basic credential",
             ParamKind::Credential("basic"),
         )
         .required()
-        .show_when("auth", vec![json!("basic")]),
-        ParamField::new(
-            "credential_header",
-            "Header token credential",
+        .show_when("authentication", vec![json!("basic")]);
+
+        let header_credential = ParamField::new(
+            "header_credential",
+            "Header credential",
             ParamKind::Credential("header"),
         )
         .required()
-        .show_when("auth", vec![json!("header")]),
-        ParamField::new(
-            "credential_hmac",
-            "HMAC secret credential",
+        .show_when("authentication", vec![json!("header")]);
+
+        let hmac_credential = ParamField::new(
+            "hmac_credential",
+            "HMAC credential",
             ParamKind::Credential("header"),
         )
         .required()
-        .help("The header name holds the signature header and the value holds the shared secret.")
-        .show_when("auth", vec![json!("hmac")]),
-        ParamField::new(
+        .help("Header name carrying the signature and the shared secret used to verify it.")
+        .show_when("authentication", vec![json!("hmac")]);
+
+        let response_mode = ParamField::new(
             "response_mode",
             "Response mode",
-            select_kind(&[
-                ("immediate", "Immediate"),
-                ("last_step", "Last step"),
-                ("respond_step", "Respond step"),
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "immediate",
+                    label: "Immediate",
+                },
+                SelectOption {
+                    value: "last_step",
+                    label: "Last step output",
+                },
+                SelectOption {
+                    value: "respond_step",
+                    label: "Respond step",
+                },
             ]),
         )
-        .default_value("immediate"),
-    ],
-    safe_to_repeat: true,
-});
+        .required()
+        .default_value("immediate");
 
-struct WebhookTrigger;
+        let cors_origins = ParamField::new("cors_origins", "Allowed origins", ParamKind::Text)
+            .default_value("")
+            .help("Comma-separated origins for browser requests. Leave empty to disable CORS.");
+
+        Self {
+            descriptor: trigger_descriptor(
+                "trigger.webhook",
+                "Webhook",
+                "Starts a workflow when an HTTP request arrives.",
+                "webhook",
+                vec![
+                    trigger_path_field(),
+                    method,
+                    authentication,
+                    auth_credential,
+                    header_credential,
+                    hmac_credential,
+                    response_mode,
+                    cors_origins,
+                ],
+            ),
+        }
+    }
+}
 
 #[async_trait]
 impl Node for WebhookTrigger {
     fn descriptor(&self) -> &NodeDescriptor {
-        &DESCRIPTOR
+        &self.descriptor
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
-        let mut issues = validate_path(params, "path");
-        if let Some(issue) = validate_select(params, "method", METHODS) {
-            issues.push(issue);
-        }
-        if let Some(issue) = validate_select(params, "auth", AUTH_MODES) {
-            issues.push(issue);
-        }
-        if let Some(issue) = validate_select(params, "response_mode", RESPONSE_MODES) {
-            issues.push(issue);
-        }
-        issues
+        validate_trigger_path(params)
     }
 
     fn outputs(&self, _params: &Value) -> Vec<String> {
@@ -121,11 +162,11 @@ impl Node for WebhookTrigger {
         _ctx: &dyn NodeContext,
         input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        pass_through(input)
+        Ok(pass_through(input))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(WebhookTrigger);
+    registry.register(WebhookTrigger::new());
 }

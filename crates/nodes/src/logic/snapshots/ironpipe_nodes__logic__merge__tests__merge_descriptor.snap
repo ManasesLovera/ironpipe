@@ -1,0 +1,83 @@
+---
+source: crates/nodes/src/logic/merge.rs
+expression: node.descriptor()
+---
+{
+  "type": "logic.merge",
+  "version": 1,
+  "name": "Merge",
+  "description": "Combines items from two inputs by appending, position, or a matching field.",
+  "group": "logic",
+  "icon": "merge",
+  "inputs": [
+    "input_a",
+    "input_b"
+  ],
+  "params": [
+    {
+      "key": "mode",
+      "label": "Mode",
+      "help": null,
+      "kind": {
+        "type": "select",
+        "value": [
+          {
+            "value": "append",
+            "label": "Append"
+          },
+          {
+            "value": "position",
+            "label": "Combine by position"
+          },
+          {
+            "value": "match_field",
+            "label": "Combine by matching field"
+          }
+        ]
+      },
+      "required": true,
+      "default": "append",
+      "expressions": false,
+      "once": false,
+      "show_when": null
+    },
+    {
+      "key": "match_field",
+      "label": "Match field",
+      "help": "Dot path to the field that matches items from both inputs.",
+      "kind": {
+        "type": "text"
+      },
+      "required": true,
+      "default": null,
+      "expressions": false,
+      "once": false,
+      "show_when": {
+        "key": "mode",
+        "equals": [
+          "match_field"
+        ]
+      }
+    },
+    {
+      "key": "keep_unmatched",
+      "label": "Keep unmatched items",
+      "help": "Keep items that do not have a match in the other input.",
+      "kind": {
+        "type": "boolean"
+      },
+      "required": false,
+      "default": true,
+      "expressions": false,
+      "once": false,
+      "show_when": {
+        "key": "mode",
+        "equals": [
+          "position",
+          "match_field"
+        ]
+      }
+    }
+  ],
+  "safe_to_repeat": true
+}

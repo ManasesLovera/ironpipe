@@ -1,0 +1,44 @@
+---
+source: crates/nodes/src/logic/stop.rs
+expression: node.descriptor()
+---
+{
+  "type": "logic.stop",
+  "version": 1,
+  "name": "Stop with error",
+  "description": "Stops the workflow with a custom error that is not retried.",
+  "group": "logic",
+  "icon": "octagon-x",
+  "inputs": [
+    "main"
+  ],
+  "params": [
+    {
+      "key": "message",
+      "label": "Error message",
+      "help": "Error message shown when the workflow stops here.",
+      "kind": {
+        "type": "text"
+      },
+      "required": true,
+      "default": null,
+      "expressions": true,
+      "once": true,
+      "show_when": null
+    },
+    {
+      "key": "code",
+      "label": "Error code",
+      "help": "Optional machine-readable error code.",
+      "kind": {
+        "type": "text"
+      },
+      "required": false,
+      "default": "stopped",
+      "expressions": false,
+      "once": false,
+      "show_when": null
+    }
+  ],
+  "safe_to_repeat": true
+}

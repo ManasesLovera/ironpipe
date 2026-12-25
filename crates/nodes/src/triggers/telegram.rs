@@ -1,57 +1,65 @@
 //! The `trigger.telegram` step.
 
-use std::sync::LazyLock;
-
 use ironpipe_core::{
-    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
-    ParamField, ParamIssue, ParamKind, PortMap, async_trait,
+    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeOutcome, NodeRegistry, ParamField,
+    ParamIssue, ParamKind, PortMap, async_trait,
 };
 use serde_json::Value;
 
-use super::pass_through;
+use super::{pass_through, trigger_descriptor};
 
-static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
-    node_type: "trigger.telegram",
-    version: 1,
-    name: "Telegram trigger",
-    description: "Starts a workflow when a Telegram bot receives a message.",
-    group: NodeGroup::Trigger,
-    icon: "send",
-    inputs: Vec::new(),
-    params: vec![
-        ParamField::new(
+struct TelegramTrigger {
+    descriptor: NodeDescriptor,
+}
+
+impl TelegramTrigger {
+    fn new() -> Self {
+        let credential = ParamField::new(
             "credential",
-            "Telegram bot credential",
+            "Bot credential",
             ParamKind::Credential("telegram"),
         )
-        .required(),
-        ParamField::new("allowed_chats", "Allowed chat IDs", ParamKind::Text)
-            .default_value("")
-            .help("Comma-separated chat IDs. Leave empty to allow messages from any chat."),
-        ParamField::new("commands", "Commands", ParamKind::Text)
-            .default_value("")
-            .help("Optional comma-separated commands, such as /start, /help."),
-    ],
-    safe_to_repeat: true,
-});
+        .required();
 
-struct TelegramTrigger;
+        let allowed_chats = ParamField::new("allowed_chats", "Allowed chat IDs", ParamKind::Text)
+            .default_value("")
+            .help("Comma-separated chat IDs allowed to start this workflow. Leave empty for any chat.");
+
+        let commands = ParamField::new("commands", "Commands", ParamKind::Text)
+            .default_value("")
+            .help(
+                "Comma-separated bot commands such as /start, /help. Leave empty for all messages.",
+            );
+
+        Self {
+            descriptor: trigger_descriptor(
+                "trigger.telegram",
+                "Telegram trigger",
+                "Starts a workflow when a Telegram bot receives a message.",
+                "send",
+                vec![credential, allowed_chats, commands],
+            ),
+        }
+    }
+}
 
 #[async_trait]
 impl Node for TelegramTrigger {
     fn descriptor(&self) -> &NodeDescriptor {
-        &DESCRIPTOR
+        &self.descriptor
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
         let mut issues = Vec::new();
         if let Some(raw) = params.get("allowed_chats").and_then(Value::as_str) {
-            for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                if part.parse::<i64>().is_err() {
+            for part in raw.split(',') {
+                let id = part.trim();
+                if !id.is_empty() && id.parse::<i64>().is_err() {
                     issues.push(ParamIssue::new(
                         "allowed_chats",
-                        format!("{part:?} is not a valid Telegram chat ID. Use whole numbers."),
+                        format!("{id:?} is not a valid Telegram chat ID. Use whole numbers separated by commas."),
                     ));
+                    break;
                 }
             }
         }
@@ -67,11 +75,11 @@ impl Node for TelegramTrigger {
         _ctx: &dyn NodeContext,
         input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        pass_through(input)
+        Ok(pass_through(input))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(TelegramTrigger);
+    registry.register(TelegramTrigger::new());
 }

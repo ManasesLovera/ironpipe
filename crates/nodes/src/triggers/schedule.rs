@@ -1,105 +1,123 @@
 //! The `trigger.schedule` step.
 
-use std::sync::LazyLock;
-
 use ironpipe_core::{
-    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeGroup, NodeOutcome, NodeRegistry,
-    ParamField, ParamIssue, ParamKind, PortMap, async_trait,
+    MAIN_PORT, Node, NodeContext, NodeDescriptor, NodeError, NodeOutcome, NodeRegistry, ParamField,
+    ParamIssue, ParamKind, PortMap, SelectOption, async_trait,
 };
 use serde_json::{Value, json};
 
-use super::{pass_through, select_kind, validate_select};
+use super::{pass_through, trigger_descriptor};
 
-const MODES: &[&str] = &["interval", "cron"];
-const MISSED_RUN_POLICIES: &[&str] = &["skip", "run_latest"];
+struct ScheduleTrigger {
+    descriptor: NodeDescriptor,
+}
 
-static DESCRIPTOR: LazyLock<NodeDescriptor> = LazyLock::new(|| NodeDescriptor {
-    node_type: "trigger.schedule",
-    version: 1,
-    name: "Schedule trigger",
-    description: "Starts a workflow on an interval or cron schedule.",
-    group: NodeGroup::Trigger,
-    icon: "clock",
-    inputs: Vec::new(),
-    params: vec![
-        ParamField::new(
+impl ScheduleTrigger {
+    fn new() -> Self {
+        let mode = ParamField::new(
             "mode",
             "Schedule type",
-            select_kind(&[("interval", "Interval"), ("cron", "Cron expression")]),
-        )
-        .default_value("interval"),
-        ParamField::new("interval", "Interval", ParamKind::Duration)
-            .required()
-            .default_value(3_600_000_u64)
-            .help("How often to run, stored in whole milliseconds.")
-            .show_when("mode", vec![json!("interval")]),
-        ParamField::new("cron", "Cron expression", ParamKind::Cron)
-            .required()
-            .help("Five-field cron expression evaluated in the workflow timezone.")
-            .show_when("mode", vec![json!("cron")]),
-        ParamField::new(
-            "missed_run",
-            "If a run is missed",
-            select_kind(&[
-                ("skip", "Skip missed runs"),
-                ("run_latest", "Run latest missed"),
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "interval",
+                    label: "Interval",
+                },
+                SelectOption {
+                    value: "cron",
+                    label: "Cron expression",
+                },
             ]),
         )
-        .default_value("skip"),
-        ParamField::new(
-            "skip_if_active",
-            "Skip if previous run is still active",
+        .required()
+        .default_value("interval");
+
+        let interval = ParamField::new("interval", "Interval", ParamKind::Duration)
+            .required()
+            .default_value(3_600_000)
+            .help("Time between runs, in milliseconds.")
+            .show_when("mode", vec![json!("interval")]);
+
+        let cron = ParamField::new("cron", "Cron expression", ParamKind::Cron)
+            .required()
+            .help("Five-field cron expression in the workflow timezone.")
+            .show_when("mode", vec![json!("cron")]);
+
+        let missed_run_policy = ParamField::new(
+            "missed_run_policy",
+            "Missed-run policy",
+            ParamKind::Select(vec![
+                SelectOption {
+                    value: "skip",
+                    label: "Skip missed runs",
+                },
+                SelectOption {
+                    value: "run_latest",
+                    label: "Run latest missed run",
+                },
+            ]),
+        )
+        .required()
+        .default_value("skip");
+
+        let skip_if_running = ParamField::new(
+            "skip_if_running",
+            "Skip if still running",
             ParamKind::Boolean,
         )
-        .default_value(false),
-    ],
-    safe_to_repeat: true,
-});
+        .default_value(false)
+        .help("Skip a scheduled run if the previous run is still active.");
 
-struct ScheduleTrigger;
+        Self {
+            descriptor: trigger_descriptor(
+                "trigger.schedule",
+                "Schedule",
+                "Starts a workflow on an interval or cron schedule.",
+                "clock",
+                vec![mode, interval, cron, missed_run_policy, skip_if_running],
+            ),
+        }
+    }
+}
 
 #[async_trait]
 impl Node for ScheduleTrigger {
     fn descriptor(&self) -> &NodeDescriptor {
-        &DESCRIPTOR
+        &self.descriptor
     }
 
     fn validate(&self, params: &Value) -> Vec<ParamIssue> {
         let mut issues = Vec::new();
-        if let Some(issue) = validate_select(params, "mode", MODES) {
-            issues.push(issue);
-        }
-        if let Some(issue) = validate_select(params, "missed_run", MISSED_RUN_POLICIES) {
-            issues.push(issue);
-        }
         let mode = params
             .get("mode")
             .and_then(Value::as_str)
             .unwrap_or("interval");
         match mode {
             "interval" => {
-                if let Some(val) = params.get("interval") {
-                    match val.as_u64() {
+                if let Some(value) = params.get("interval") {
+                    match value.as_i64() {
                         Some(ms) if ms > 0 => {}
                         _ => issues.push(ParamIssue::new(
                             "interval",
-                            "Interval must be a positive whole number of milliseconds.",
+                            "Enter a positive number of milliseconds.",
                         )),
                     }
                 }
             }
             "cron" => {
-                if let Some(cron) = params.get("cron").and_then(Value::as_str)
-                    && !cron.trim().is_empty()
-                    && cron.split_whitespace().count() != 5
-                {
-                    issues.push(ParamIssue::new(
-                        "cron",
-                        "Use a five-field cron expression (minute, hour, day, month, weekday).",
-                    ));
+                if let Some(expr) = params.get("cron").and_then(Value::as_str) {
+                    let count = expr.split_whitespace().count();
+                    if count != 0 && count != 5 {
+                        issues.push(ParamIssue::new(
+                            "cron",
+                            "Use a five-field cron expression, such as \"0 9 * * 1-5\".",
+                        ));
+                    }
                 }
             }
-            _ => {}
+            other => issues.push(ParamIssue::new(
+                "mode",
+                format!("Unknown schedule mode {other:?}. Use \"interval\" or \"cron\"."),
+            )),
         }
         issues
     }
@@ -113,11 +131,11 @@ impl Node for ScheduleTrigger {
         _ctx: &dyn NodeContext,
         input: PortMap,
     ) -> Result<NodeOutcome, NodeError> {
-        pass_through(input)
+        Ok(pass_through(input))
     }
 }
 
 /// Adds this step to the registry.
 pub(crate) fn register(registry: &mut NodeRegistry) {
-    registry.register(ScheduleTrigger);
+    registry.register(ScheduleTrigger::new());
 }

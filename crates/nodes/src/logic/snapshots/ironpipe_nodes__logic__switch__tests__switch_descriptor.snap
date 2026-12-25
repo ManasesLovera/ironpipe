@@ -1,0 +1,85 @@
+---
+source: crates/nodes/src/logic/switch.rs
+expression: node.descriptor()
+---
+{
+  "type": "logic.switch",
+  "version": 1,
+  "name": "Switch",
+  "description": "Routes each item to named outputs using ordered rules, with a fallback.",
+  "group": "logic",
+  "icon": "git-fork",
+  "inputs": [
+    "main"
+  ],
+  "params": [
+    {
+      "key": "match_mode",
+      "label": "Rule matching",
+      "help": null,
+      "kind": {
+        "type": "select",
+        "value": [
+          {
+            "value": "first",
+            "label": "First matching rule"
+          },
+          {
+            "value": "all",
+            "label": "All matching rules"
+          }
+        ]
+      },
+      "required": true,
+      "default": "first",
+      "expressions": false,
+      "once": false,
+      "show_when": null
+    },
+    {
+      "key": "rules",
+      "label": "Rules",
+      "help": null,
+      "kind": {
+        "type": "list",
+        "value": [
+          {
+            "key": "name",
+            "label": "Output name",
+            "help": "Unique output name. Cannot be \"fallback\", \"error\", or contain expressions.",
+            "kind": {
+              "type": "text"
+            },
+            "required": true,
+            "default": null,
+            "expressions": false,
+            "once": false,
+            "show_when": null
+          },
+          {
+            "key": "conditions",
+            "label": "Conditions",
+            "help": null,
+            "kind": {
+              "type": "conditions"
+            },
+            "required": true,
+            "default": {
+              "conditions": [],
+              "match": "all"
+            },
+            "expressions": true,
+            "once": false,
+            "show_when": null
+          }
+        ]
+      },
+      "required": false,
+      "default": [],
+      "expressions": false,
+      "once": false,
+      "show_when": null
+    }
+  ],
+  "safe_to_repeat": true
+}

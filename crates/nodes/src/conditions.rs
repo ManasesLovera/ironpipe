@@ -1,119 +1,127 @@
 //! The condition evaluator shared by If, Filter, and Switch.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use ironpipe_core::{NodeError, ParamIssue};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-/// Operators that accept any value type and do not require `right`.
-const UNARY_ANY_OPERATORS: &[&str] = &["exists", "not_exists", "is_empty", "is_not_empty"];
-
-/// Operators that accept any value type and compare `left` and `right`.
-const BINARY_ANY_OPERATORS: &[&str] = &["equals", "not_equals"];
-
-/// Text (and for `contains`/`not_contains`, list) operators.
-const TEXT_OPERATORS: &[&str] = &[
+/// All supported condition operators from `plan/ARCHITECTURE.md`.
+pub(crate) const OPERATORS: &[&str] = &[
+    // Any type
+    "equals",
+    "not_equals",
+    "exists",
+    "not_exists",
+    "is_empty",
+    "is_not_empty",
+    // Text (first two also work on lists)
     "contains",
     "not_contains",
     "starts_with",
     "ends_with",
     "matches",
+    // Numbers
+    "greater",
+    "greater_or_equal",
+    "less",
+    "less_or_equal",
+    // Dates
+    "before",
+    "after",
+    // Booleans
+    "is_true",
+    "is_false",
 ];
 
-/// Numeric comparison operators.
-const NUMBER_OPERATORS: &[&str] = &["greater", "greater_or_equal", "less", "less_or_equal"];
+/// Reserved object keys that dot paths must never traverse or write.
+const FORBIDDEN_SEGMENTS: &[&str] = &["__proto__", "prototype", "constructor"];
 
-/// Date comparison operators.
-const DATE_OPERATORS: &[&str] = &["before", "after"];
-
-/// Unary boolean operators.
-const BOOLEAN_OPERATORS: &[&str] = &["is_true", "is_false"];
-
-/// Path segments that must never be read or written through dot paths.
-const FORBIDDEN_PATH_SEGMENTS: &[&str] = &["__proto__", "constructor", "prototype"];
-
-/// Parses and validates a dot path, rejecting empty segments and prototype-polluting keys.
-///
-/// # Errors
-///
-/// Returns a [`NodeError`] if the path is empty, has empty segments, or contains
-/// `__proto__`, `constructor`, or `prototype`.
+/// Splits and validates a dot path, rejecting empty or prototype-polluting segments.
 pub(crate) fn parse_dot_path(path: &str) -> Result<Vec<&str>, NodeError> {
     if path.trim().is_empty() {
         return Err(NodeError::new(
             "invalid_path",
-            "Field path cannot be empty. Enter a dot path such as user.name.",
+            "Enter a field path such as user.email.",
         ));
     }
-    let mut segments = Vec::new();
-    for segment in path.split('.') {
+    let segments: Vec<&str> = path.split('.').collect();
+    for segment in &segments {
         if segment.is_empty() {
             return Err(NodeError::new(
                 "invalid_path",
-                format!("Field path {path:?} has an empty segment. Remove extra dots."),
+                format!("The field path {path:?} has an empty segment. Remove extra dots."),
             ));
         }
-        if FORBIDDEN_PATH_SEGMENTS.contains(&segment) {
+        if FORBIDDEN_SEGMENTS.contains(segment) {
             return Err(NodeError::new(
-                "forbidden_path",
+                "invalid_path",
                 format!(
-                    "Field path {path:?} uses the forbidden key {segment:?}. \
-                     Rename the field to avoid changing object prototypes."
+                    "The field path {path:?} uses the reserved key {segment:?}. \
+                     Choose a different field name."
                 ),
             ));
         }
-        segments.push(segment);
     }
     Ok(segments)
 }
 
-/// Validates a dot path for use in `Node::validate`.
-pub(crate) fn validate_dot_path(path: &str, issue_path: String) -> Option<ParamIssue> {
+/// Validates a dot path for use in [`ironpipe_core::Node::validate`].
+pub(crate) fn validate_dot_path(path: &str, issue_path: &str) -> Option<ParamIssue> {
     parse_dot_path(path)
         .err()
         .map(|err| ParamIssue::new(issue_path, err.message))
 }
 
-/// Checks whether `op` is a known condition operator.
-#[must_use]
-pub(crate) fn is_known_operator(op: &str) -> bool {
-    UNARY_ANY_OPERATORS.contains(&op)
-        || BINARY_ANY_OPERATORS.contains(&op)
-        || TEXT_OPERATORS.contains(&op)
-        || NUMBER_OPERATORS.contains(&op)
-        || DATE_OPERATORS.contains(&op)
-        || BOOLEAN_OPERATORS.contains(&op)
+/// Looks up a value at a validated dot path inside a JSON object.
+pub(crate) fn get_by_path<'a>(
+    root: &'a serde_json::Map<String, Value>,
+    segments: &[&str],
+) -> Option<&'a Value> {
+    let (first, rest) = segments.split_first()?;
+    let mut current = root.get(*first)?;
+    for segment in rest {
+        match current {
+            Value::Object(map) => current = map.get(*segment)?,
+            Value::Array(list) => {
+                let idx = segment.parse::<usize>().ok()?;
+                current = list.get(idx)?;
+            }
+            _ => return None,
+        }
+    }
+    Some(current)
 }
 
-/// Validates the stored shape of a `Conditions` parameter without panicking.
-pub(crate) fn validate_conditions(value: &Value, path: &str) -> Vec<ParamIssue> {
+/// Validates a stored `Conditions` parameter object without panicking on bad shapes.
+pub(crate) fn validate_conditions(value: &Value, base_path: &str) -> Vec<ParamIssue> {
     let mut issues = Vec::new();
     let Some(obj) = value.as_object() else {
         issues.push(ParamIssue::new(
-            path,
-            "Conditions must be an object with match and conditions fields.",
+            base_path,
+            "Conditions must be an object with \"match\" and \"conditions\".",
         ));
         return issues;
     };
-    if let Some(m) = obj.get("match")
-        && !matches!(m.as_str(), Some("all" | "any"))
-    {
-        issues.push(ParamIssue::new(
-            format!("{path}.match"),
-            "Match mode must be \"all\" or \"any\".",
-        ));
+
+    if let Some(m) = obj.get("match") {
+        match m.as_str() {
+            Some("all" | "any") => {}
+            _ => issues.push(ParamIssue::new(
+                format!("{base_path}.match"),
+                "Use \"all\" or \"any\" for match.",
+            )),
+        }
     }
-    let Some(list) = obj.get("conditions") else {
-        return issues;
-    };
-    let Some(entries) = list.as_array() else {
+
+    let Some(list) = obj.get("conditions").and_then(Value::as_array) else {
         issues.push(ParamIssue::new(
-            format!("{path}.conditions"),
-            "Conditions list must be an array.",
+            format!("{base_path}.conditions"),
+            "Conditions must contain a list of rules.",
         ));
         return issues;
     };
-    for (i, entry) in entries.iter().enumerate() {
-        let entry_path = format!("{path}.conditions[{i}]");
+
+    for (i, entry) in list.iter().enumerate() {
+        let entry_path = format!("{base_path}.conditions[{i}]");
         let Some(cond) = entry.as_object() else {
             issues.push(ParamIssue::new(
                 entry_path,
@@ -121,386 +129,997 @@ pub(crate) fn validate_conditions(value: &Value, path: &str) -> Vec<ParamIssue> 
             ));
             continue;
         };
-        match cond.get("operator").and_then(Value::as_str) {
-            Some(op) if is_known_operator(op) => {}
-            Some(op) => issues.push(ParamIssue::new(
+        let op = cond.get("operator").and_then(Value::as_str);
+        match op {
+            Some(name) if OPERATORS.contains(&name) => {
+                if name == "matches"
+                    && let Some(pattern) = cond.get("right").and_then(Value::as_str)
+                    && !pattern.contains("{{")
+                    && let Err(msg) = compile_regex(pattern)
+                {
+                    issues.push(ParamIssue::new(
+                        format!("{entry_path}.right"),
+                        format!("Invalid regular expression: {msg}."),
+                    ));
+                }
+            }
+            Some(other) => issues.push(ParamIssue::new(
                 format!("{entry_path}.operator"),
-                format!("Unknown condition operator {op:?}."),
+                format!(
+                    "Unknown operator {other:?}. Choose one of: {}.",
+                    OPERATORS.join(", ")
+                ),
             )),
             None => issues.push(ParamIssue::new(
                 format!("{entry_path}.operator"),
-                "Choose a condition operator.",
+                "Choose an operator for this condition.",
             )),
         }
     }
+
     issues
 }
 
-/// Evaluates a step/rule check supporting either `conditions` or `expression` mode.
-///
-/// `mode_key` is typically `"mode"` (If/Filter) or `"check"` (Switch).
-///
-/// # Errors
-///
-/// Returns a non-retryable [`NodeError`] if the parameters have the wrong shape or a
-/// condition compares incompatible types.
-pub(crate) fn evaluate_check(
-    params: &Map<String, Value>,
-    mode_key: &str,
-    item_index: usize,
-) -> Result<bool, NodeError> {
+/// Evaluates a resolved `Conditions` object: `{ "match": "all"|"any", "conditions": [...] }`.
+pub(crate) fn evaluate_conditions(value: &Value) -> Result<bool, NodeError> {
+    let obj = value.as_object().ok_or_else(|| {
+        NodeError::new(
+            "invalid_conditions",
+            "Conditions must be an object with \"match\" and \"conditions\".",
+        )
+    })?;
+
+    let match_all = match obj.get("match").and_then(Value::as_str) {
+        None | Some("all") => true,
+        Some("any") => false,
+        Some(other) => {
+            return Err(NodeError::new(
+                "invalid_conditions",
+                format!("Invalid match value {other:?}. Use \"all\" or \"any\"."),
+            ));
+        }
+    };
+
+    let list = obj
+        .get("conditions")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            NodeError::new(
+                "invalid_conditions",
+                "Conditions must contain a \"conditions\" list.",
+            )
+        })?;
+
+    if match_all {
+        for entry in list {
+            if !evaluate_one(entry)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    } else {
+        for entry in list {
+            if evaluate_one(entry)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// Evaluates a single resolved condition object.
+pub(crate) fn evaluate_one(value: &Value) -> Result<bool, NodeError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| NodeError::new("invalid_conditions", "Each condition must be an object."))?;
+
+    let operator = obj.get("operator").and_then(Value::as_str).ok_or_else(|| {
+        NodeError::new(
+            "invalid_conditions",
+            "Each condition needs an \"operator\".",
+        )
+    })?;
+
+    let left = obj.get("left").unwrap_or(&Value::Null);
+    let right = obj.get("right").unwrap_or(&Value::Null);
+
+    match operator {
+        "exists" => Ok(!left.is_null()),
+        "not_exists" => Ok(left.is_null()),
+        "is_empty" => Ok(is_empty(left)),
+        "is_not_empty" => Ok(!is_empty(left)),
+        "equals" => values_equal(left, right, "equals"),
+        "not_equals" => values_equal(left, right, "not_equals").map(|eq| !eq),
+        "contains" => eval_contains(left, right, "contains"),
+        "not_contains" => eval_contains(left, right, "not_contains").map(|c| !c),
+        "starts_with" => {
+            let (a, b) = expect_strings(left, right, "starts_with")?;
+            Ok(a.starts_with(b))
+        }
+        "ends_with" => {
+            let (a, b) = expect_strings(left, right, "ends_with")?;
+            Ok(a.ends_with(b))
+        }
+        "matches" => {
+            let (text, pattern) = expect_strings(left, right, "matches")?;
+            let regex = compile_regex(pattern).map_err(|msg| {
+                NodeError::new(
+                    "invalid_pattern",
+                    format!("The \"matches\" pattern {pattern:?} is invalid: {msg}."),
+                )
+            })?;
+            Ok(regex.is_match(text))
+        }
+        "greater" => compare_numbers(left, right, "greater").map(|o| o.is_gt()),
+        "greater_or_equal" => compare_numbers(left, right, "greater_or_equal").map(|o| o.is_ge()),
+        "less" => compare_numbers(left, right, "less").map(|o| o.is_lt()),
+        "less_or_equal" => compare_numbers(left, right, "less_or_equal").map(|o| o.is_le()),
+        "before" => compare_dates(left, right, "before").map(|o| o.is_lt()),
+        "after" => compare_dates(left, right, "after").map(|o| o.is_gt()),
+        "is_true" => expect_bool(left, "is_true"),
+        "is_false" => expect_bool(left, "is_false").map(|b| !b),
+        other => Err(NodeError::new(
+            "invalid_operator",
+            format!(
+                "Unknown operator {other:?}. Choose one of: {}.",
+                OPERATORS.join(", ")
+            ),
+        )),
+    }
+}
+
+/// Evaluates a condition or boolean expression for Filter and If.
+pub(crate) fn evaluate_step_params(params: &Value) -> Result<bool, NodeError> {
     let mode = params
-        .get(mode_key)
+        .get("mode")
         .and_then(Value::as_str)
         .unwrap_or("conditions");
     match mode {
-        "conditions" => {
-            let conditions = params.get("conditions").ok_or_else(|| {
-                NodeError::new(
-                    "invalid_params",
-                    format!("Item {item_index}: missing conditions object."),
-                )
-            })?;
-            evaluate_conditions(conditions, item_index)
-        }
         "expression" => {
-            let value = params.get("condition").unwrap_or(&Value::Null);
-            value.as_bool().ok_or_else(|| {
+            let expr = params.get("expression").unwrap_or(&Value::Null);
+            expr.as_bool().ok_or_else(|| {
                 NodeError::new(
                     "type_mismatch",
                     format!(
-                        "Item {item_index}: expression returned {}, expected boolean. \
-                         Return true or false from the expression.",
-                        value_type_name(value)
+                        "The expression must return true or false, not {}. \
+                         Compare it explicitly, such as {{{{ $json.count > 0 }}}}.",
+                        describe_value(expr)
                     ),
                 )
             })
         }
+        "conditions" => {
+            let conditions = params.get("conditions").unwrap_or(&Value::Null);
+            evaluate_conditions(conditions)
+        }
         other => Err(NodeError::new(
-            "invalid_params",
-            format!("Unknown check mode {other:?}. Use \"conditions\" or \"expression\"."),
+            "invalid_mode",
+            format!("Unknown mode {other:?}. Use \"conditions\" or \"expression\"."),
         )),
     }
 }
 
-/// Evaluates a `Conditions` object (`{ "match": "all" | "any", "conditions": [...] }`).
-///
-/// # Errors
-///
-/// Returns a non-retryable [`NodeError`] on malformed condition objects, unknown operators,
-/// or incompatible value types.
-pub(crate) fn evaluate_conditions(value: &Value, item_index: usize) -> Result<bool, NodeError> {
-    let obj = value.as_object().ok_or_else(|| {
-        NodeError::new(
-            "invalid_params",
-            format!(
-                "Item {item_index}: conditions must be an object, got {}.",
-                value_type_name(value)
-            ),
-        )
-    })?;
-
-    let match_mode = obj.get("match").and_then(Value::as_str).unwrap_or("all");
-    let require_all = match match_mode {
-        "all" => true,
-        "any" => false,
-        other => {
-            return Err(NodeError::new(
-                "invalid_params",
-                format!("Item {item_index}: match mode must be \"all\" or \"any\", got {other:?}."),
-            ));
-        }
-    };
-
-    let entries = match obj.get("conditions") {
-        Some(Value::Array(list)) => list.as_slice(),
-        Some(other) => {
-            return Err(NodeError::new(
-                "invalid_params",
-                format!(
-                    "Item {item_index}: conditions list must be an array, got {}.",
-                    value_type_name(other)
-                ),
-            ));
-        }
-        None => &[],
-    };
-
-    if entries.is_empty() {
-        return Ok(require_all);
-    }
-
-    for (idx, entry) in entries.iter().enumerate() {
-        let cond = entry.as_object().ok_or_else(|| {
-            NodeError::new(
-                "invalid_params",
-                format!(
-                    "Item {item_index}, condition {idx}: expected an object, got {}.",
-                    value_type_name(entry)
-                ),
-            )
-        })?;
-        let operator = cond
-            .get("operator")
-            .and_then(Value::as_str)
-            .ok_or_else(|| {
-                NodeError::new(
-                    "invalid_params",
-                    format!("Item {item_index}, condition {idx}: missing operator string."),
-                )
-            })?;
-        let left = cond.get("left").unwrap_or(&Value::Null);
-        let right = cond.get("right").unwrap_or(&Value::Null);
-        let matched = evaluate_operator(operator, left, right).map_err(|mut err| {
-            err.message = format!("Item {item_index}, condition {idx}: {}", err.message);
-            err
-        })?;
-
-        if require_all && !matched {
-            return Ok(false);
-        }
-        if !require_all && matched {
-            return Ok(true);
-        }
-    }
-
-    Ok(require_all)
-}
-
-/// Evaluates a single condition operator without silently converting types.
-///
-/// # Errors
-///
-/// Returns a non-retryable [`NodeError`] if the operator is unknown or the operand types
-/// do not match what the operator requires.
-pub(crate) fn evaluate_operator(
-    operator: &str,
-    left: &Value,
-    right: &Value,
-) -> Result<bool, NodeError> {
-    match operator {
-        "exists" => Ok(!left.is_null()),
-        "not_exists" => Ok(left.is_null()),
-        "is_empty" => Ok(is_empty_value(left)),
-        "is_not_empty" => Ok(!is_empty_value(left)),
-        "equals" => values_equal_strict(left, right),
-        "not_equals" => Ok(!values_equal_strict(left, right)?),
-        "contains" => eval_contains(left, right),
-        "not_contains" => Ok(!eval_contains(left, right)?),
-        "starts_with" => {
-            let (l, r) = expect_strings("starts_with", left, right)?;
-            Ok(l.starts_with(r))
-        }
-        "ends_with" => {
-            let (l, r) = expect_strings("ends_with", left, right)?;
-            Ok(l.ends_with(r))
-        }
-        "matches" => {
-            let (_l, _r) = expect_strings("matches", left, right)?;
-            Err(NodeError::new(
-                "operator_unavailable",
-                "The \"matches\" operator requires the regex crate to be added to ironpipe-nodes.",
-            ))
-        }
-        "greater" => eval_number_cmp("greater", left, right, |a, b| a > b),
-        "greater_or_equal" => eval_number_cmp("greater_or_equal", left, right, |a, b| a >= b),
-        "less" => eval_number_cmp("less", left, right, |a, b| a < b),
-        "less_or_equal" => eval_number_cmp("less_or_equal", left, right, |a, b| a <= b),
-        "before" => eval_date_cmp("before", left, right, |a, b| a < b),
-        "after" => eval_date_cmp("after", left, right, |a, b| a > b),
-        "is_true" => expect_bool("is_true", left),
-        "is_false" => Ok(!expect_bool("is_false", left)?),
-        other => Err(NodeError::new(
-            "unknown_operator",
-            format!("Unknown condition operator {other:?}. Choose a supported operator."),
-        )),
-    }
-}
-
-/// Returns the human-readable JSON type name for error messages.
-#[must_use]
-pub(crate) fn value_type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
-}
-
-fn is_empty_value(value: &Value) -> bool {
+fn is_empty(value: &Value) -> bool {
     match value {
         Value::Null => true,
-        Value::String(s) => s.is_empty(),
+        Value::String(s) => s.trim().is_empty(),
         Value::Array(a) => a.is_empty(),
-        Value::Object(o) => o.is_empty(),
+        Value::Object(m) => m.is_empty(),
         Value::Bool(_) | Value::Number(_) => false,
     }
 }
 
-/// Strict equality that compares numbers numerically (`1 == 1.0`) but rejects
-/// comparing different non-null types (such as `1` vs `"1"`).
-pub(crate) fn values_equal_strict(left: &Value, right: &Value) -> Result<bool, NodeError> {
+fn describe_value(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_owned(),
+        Value::Bool(b) => format!("a boolean ({b})"),
+        Value::Number(n) => format!("a number ({n})"),
+        Value::String(s) => {
+            let preview: String = s.chars().take(40).collect();
+            if s.chars().count() > 40 {
+                format!("a string ({preview:?}...)")
+            } else {
+                format!("a string ({preview:?})")
+            }
+        }
+        Value::Array(_) => "a list".to_owned(),
+        Value::Object(_) => "an object".to_owned(),
+    }
+}
+
+fn values_equal(left: &Value, right: &Value, operator: &str) -> Result<bool, NodeError> {
     match (left, right) {
         (Value::Null, Value::Null) => Ok(true),
         (Value::Null, _) | (_, Value::Null) => Ok(false),
         (Value::Bool(a), Value::Bool(b)) => Ok(a == b),
-        (Value::Number(a), Value::Number(b)) => Ok(numbers_equal(a, b)),
+        (Value::Number(a), Value::Number(b)) => {
+            Ok(numbers_cmp(a, b).is_some_and(std::cmp::Ordering::is_eq))
+        }
         (Value::String(a), Value::String(b)) => Ok(a == b),
-        (Value::Array(a), Value::Array(b)) => {
-            if a.len() != b.len() {
-                return Ok(false);
-            }
-            for (x, y) in a.iter().zip(b.iter()) {
-                if !values_equal_no_error(x, y) {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            if a.len() != b.len() {
-                return Ok(false);
-            }
-            for (k, v) in a {
-                match b.get(k) {
-                    Some(other) if values_equal_no_error(v, other) => {}
-                    _ => return Ok(false),
-                }
-            }
-            Ok(true)
-        }
+        (Value::Array(a), Value::Array(b)) => Ok(strict_eq(a, b)),
+        (Value::Object(a), Value::Object(b)) => Ok(a.len() == b.len()
+            && a.iter()
+                .all(|(k, v)| b.get(k).is_some_and(|rv| strict_value_eq(v, rv)))),
         _ => Err(NodeError::new(
             "type_mismatch",
             format!(
-                "Cannot compare {} with {}. Convert both sides to the same type \
-                 (for example with String(...) or Number(...)).",
-                value_type_name(left),
-                value_type_name(right)
+                "Cannot compare {} with {} using \"{operator}\". \
+                 Use matching types, or convert one side in an expression.",
+                describe_value(left),
+                describe_value(right)
             ),
         )),
     }
 }
 
-fn values_equal_no_error(left: &Value, right: &Value) -> bool {
-    values_equal_strict(left, right).unwrap_or(false)
+fn strict_eq(a: &[Value], b: &[Value]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| strict_value_eq(x, y))
 }
 
-fn numbers_equal(a: &serde_json::Number, b: &serde_json::Number) -> bool {
-    match (a.as_f64(), b.as_f64()) {
-        (Some(fa), Some(fb)) => fa == fb,
-        _ => a == b,
+fn strict_value_eq(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Number(x), Value::Number(y)) => {
+            numbers_cmp(x, y).is_some_and(std::cmp::Ordering::is_eq)
+        }
+        (Value::String(x), Value::String(y)) => x == y,
+        (Value::Array(x), Value::Array(y)) => strict_eq(x, y),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|rv| strict_value_eq(v, rv)))
+        }
+        _ => false,
+    }
+}
+
+fn eval_contains(left: &Value, right: &Value, operator: &str) -> Result<bool, NodeError> {
+    match (left, right) {
+        (Value::String(a), Value::String(b)) => Ok(a.contains(b.as_str())),
+        (Value::Array(list), item) => Ok(list.iter().any(|el| strict_value_eq(el, item))),
+        _ => Err(NodeError::new(
+            "type_mismatch",
+            format!(
+                "The \"{operator}\" operator needs two strings or a list, not {} and {}. \
+                 Check the field type or convert it in an expression.",
+                describe_value(left),
+                describe_value(right)
+            ),
+        )),
     }
 }
 
 fn expect_strings<'a>(
-    op: &str,
     left: &'a Value,
     right: &'a Value,
+    operator: &str,
 ) -> Result<(&'a str, &'a str), NodeError> {
-    match (left.as_str(), right.as_str()) {
-        (Some(l), Some(r)) => Ok((l, r)),
-        _ => Err(NodeError::new(
-            "type_mismatch",
-            format!(
-                "Operator \"{op}\" expects string and string, got {} and {}. \
-                 Convert values with String(...) in an expression.",
-                value_type_name(left),
-                value_type_name(right)
-            ),
-        )),
-    }
-}
-
-fn eval_contains(left: &Value, right: &Value) -> Result<bool, NodeError> {
     match (left, right) {
-        (Value::String(haystack), Value::String(needle)) => Ok(haystack.contains(needle.as_str())),
-        (Value::Array(list), item) => Ok(list.iter().any(|el| values_equal_no_error(el, item))),
+        (Value::String(a), Value::String(b)) => Ok((a.as_str(), b.as_str())),
         _ => Err(NodeError::new(
             "type_mismatch",
             format!(
-                "Operator \"contains\" expects string/string or array/value, got {} and {}. \
-                 Convert text values with String(...) or pass a list on the left.",
-                value_type_name(left),
-                value_type_name(right)
+                "The \"{operator}\" operator needs strings, not {} and {}. \
+                 Pass text values, or convert them with String(...) in an expression.",
+                describe_value(left),
+                describe_value(right)
             ),
         )),
     }
 }
 
-fn eval_number_cmp(
-    op: &str,
-    left: &Value,
-    right: &Value,
-    cmp: impl FnOnce(f64, f64) -> bool,
-) -> Result<bool, NodeError> {
-    match (left.as_f64(), right.as_f64()) {
-        (Some(a), Some(b)) if a.is_finite() && b.is_finite() => Ok(cmp(a, b)),
-        _ => Err(NodeError::new(
-            "type_mismatch",
-            format!(
-                "Operator \"{op}\" expects number and number, got {} and {}. \
-                 Convert numeric strings with Number(...) in an expression.",
-                value_type_name(left),
-                value_type_name(right)
-            ),
-        )),
-    }
-}
-
-fn eval_date_cmp(
-    op: &str,
-    left: &Value,
-    right: &Value,
-    cmp: impl FnOnce(DateTime<Utc>, DateTime<Utc>) -> bool,
-) -> Result<bool, NodeError> {
-    let (Some(ls), Some(rs)) = (left.as_str(), right.as_str()) else {
-        return Err(NodeError::new(
-            "type_mismatch",
-            format!(
-                "Operator \"{op}\" expects ISO 8601 date strings, got {} and {}. \
-                 Use a string such as \"2026-01-15\" or \"2026-01-15T10:30:00Z\".",
-                value_type_name(left),
-                value_type_name(right)
-            ),
-        ));
-    };
-    let ld = parse_iso_date(op, "left", ls)?;
-    let rd = parse_iso_date(op, "right", rs)?;
-    Ok(cmp(ld, rd))
-}
-
-fn parse_iso_date(op: &str, side: &str, text: &str) -> Result<DateTime<Utc>, NodeError> {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(text) {
-        return Ok(dt.with_timezone(&Utc));
-    }
-    if let Ok(date) = NaiveDate::parse_from_str(text, "%Y-%m-%d")
-        && let Some(dt) = date.and_hms_opt(0, 0, 0)
-    {
-        return Ok(dt.and_utc());
-    }
-    Err(NodeError::new(
-        "invalid_date",
-        format!(
-            "Operator \"{op}\": {side} value {text:?} is not a valid ISO 8601 date. \
-             Use \"YYYY-MM-DD\" or RFC 3339 with a timezone offset (such as \"2026-01-15T10:30:00Z\")."
-        ),
-    ))
-}
-
-fn expect_bool(op: &str, value: &Value) -> Result<bool, NodeError> {
+fn expect_bool(value: &Value, operator: &str) -> Result<bool, NodeError> {
     value.as_bool().ok_or_else(|| {
         NodeError::new(
             "type_mismatch",
             format!(
-                "Operator \"{op}\" expects boolean, got {}. \
-                 Use Boolean(...) or compare explicitly with equals.",
-                value_type_name(value)
+                "The \"{operator}\" operator needs a boolean (true or false), not {}. \
+                 Pass a boolean, or compare the value explicitly in an expression.",
+                describe_value(value)
             ),
         )
     })
+}
+
+fn compare_numbers(
+    left: &Value,
+    right: &Value,
+    operator: &str,
+) -> Result<std::cmp::Ordering, NodeError> {
+    match (left, right) {
+        (Value::Number(a), Value::Number(b)) => numbers_cmp(a, b).ok_or_else(|| {
+            NodeError::new(
+                "type_mismatch",
+                format!(
+                    "Cannot compare {a} and {b} with \"{operator}\" because one is not a finite number."
+                ),
+            )
+        }),
+        _ => Err(NodeError::new(
+            "type_mismatch",
+            format!(
+                "The \"{operator}\" operator needs numbers, not {} and {}. \
+                 Pass numbers, or convert them with Number(...) in an expression.",
+                describe_value(left),
+                describe_value(right)
+            ),
+        )),
+    }
+}
+
+fn numbers_cmp(a: &serde_json::Number, b: &serde_json::Number) -> Option<std::cmp::Ordering> {
+    if let (Some(x), Some(y)) = (a.as_i64(), b.as_i64()) {
+        return Some(x.cmp(&y));
+    }
+    if let (Some(x), Some(y)) = (a.as_u64(), b.as_u64()) {
+        return Some(x.cmp(&y));
+    }
+    if let (Some(x), Some(y)) = (a.as_f64(), b.as_f64()) {
+        return x.partial_cmp(&y);
+    }
+    None
+}
+
+fn compare_dates(
+    left: &Value,
+    right: &Value,
+    operator: &str,
+) -> Result<std::cmp::Ordering, NodeError> {
+    let a = parse_date(left, operator)?;
+    let b = parse_date(right, operator)?;
+    Ok(a.cmp(&b))
+}
+
+fn parse_date(value: &Value, operator: &str) -> Result<DateTime<Utc>, NodeError> {
+    let text = value.as_str().ok_or_else(|| {
+        NodeError::new(
+            "type_mismatch",
+            format!(
+                "The \"{operator}\" operator needs date strings in ISO 8601 format, not {}. \
+                 Use a string such as \"2026-01-15T09:00:00Z\" or \"2026-01-15\".",
+                describe_value(value)
+            ),
+        )
+    })?;
+    let trimmed = text.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(dt.with_timezone(&Utc));
+    }
+    if let Ok(ndt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S%.f") {
+        return Ok(ndt.and_utc());
+    }
+    if let Ok(ndt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S%.f") {
+        return Ok(ndt.and_utc());
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+        && let Some(ndt) = d.and_hms_opt(0, 0, 0)
+    {
+        return Ok(ndt.and_utc());
+    }
+    Err(NodeError::new(
+        "invalid_date",
+        format!(
+            "Could not parse {trimmed:?} as a date for \"{operator}\". \
+             Use ISO 8601 format such as \"2026-01-15T09:00:00Z\" or \"2026-01-15\"."
+        ),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Minimal linear-time (Thompson NFA) regex matcher for the `matches` operator.
+// Avoids catastrophic backtracking (ReDoS) without adding a dependency.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+enum CharMatcher {
+    Any,
+    Literal(char),
+    Class {
+        negated: bool,
+        items: Vec<ClassItem>,
+    },
+}
+
+#[derive(Debug, Clone)]
+enum ClassItem {
+    Single(char),
+    Range(char, char),
+    Digit,
+    Word,
+    Space,
+    NotDigit,
+    NotWord,
+    NotSpace,
+}
+
+impl CharMatcher {
+    fn matches(&self, ch: char) -> bool {
+        match self {
+            Self::Any => ch != '\n',
+            Self::Literal(c) => *c == ch,
+            Self::Class { negated, items } => {
+                let hit = items.iter().any(|item| match item {
+                    ClassItem::Single(c) => *c == ch,
+                    ClassItem::Range(lo, hi) => (*lo..=*hi).contains(&ch),
+                    ClassItem::Digit => ch.is_ascii_digit(),
+                    ClassItem::Word => ch.is_ascii_alphanumeric() || ch == '_',
+                    ClassItem::Space => ch.is_whitespace(),
+                    ClassItem::NotDigit => !ch.is_ascii_digit(),
+                    ClassItem::NotWord => !(ch.is_ascii_alphanumeric() || ch == '_'),
+                    ClassItem::NotSpace => !ch.is_whitespace(),
+                });
+                if *negated { !hit } else { hit }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum State {
+    Match,
+    StartAnchor { next: usize },
+    EndAnchor { next: usize },
+    Char { matcher: CharMatcher, next: usize },
+    Split { a: usize, b: usize },
+}
+
+#[derive(Debug, Clone)]
+struct CompiledRegex {
+    states: Vec<State>,
+    start: usize,
+}
+
+const MAX_REGEX_STATES: usize = 4096;
+
+struct RegexParser {
+    chars: Vec<char>,
+    pos: usize,
+    states: Vec<State>,
+}
+
+fn compile_regex(pattern: &str) -> Result<CompiledRegex, String> {
+    let mut parser = RegexParser {
+        chars: pattern.chars().collect(),
+        pos: 0,
+        states: Vec::new(),
+    };
+    let (start, ends) = parser.parse_alt()?;
+    if let Some(ch) = parser.peek() {
+        return Err(format!("unexpected character {ch:?}"));
+    }
+    let accept = parser.push(State::Match)?;
+    parser.patch(&ends, accept);
+    Ok(CompiledRegex {
+        states: parser.states,
+        start,
+    })
+}
+
+impl RegexParser {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.pos).copied()
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.pos += 1;
+        Some(ch)
+    }
+
+    fn push(&mut self, state: State) -> Result<usize, String> {
+        if self.states.len() >= MAX_REGEX_STATES {
+            return Err("pattern is too complex".to_owned());
+        }
+        let id = self.states.len();
+        self.states.push(state);
+        Ok(id)
+    }
+
+    fn patch(&mut self, targets: &[usize], dest: usize) {
+        for &id in targets {
+            match &mut self.states[id] {
+                State::StartAnchor { next }
+                | State::EndAnchor { next }
+                | State::Char { next, .. } => *next = dest,
+                State::Split { b, .. } => *b = dest,
+                State::Match => {}
+            }
+        }
+    }
+
+    fn parse_alt(&mut self) -> Result<(usize, Vec<usize>), String> {
+        let (mut start, mut ends) = self.parse_seq()?;
+        while self.peek() == Some('|') {
+            self.next();
+            let (s2, e2) = self.parse_seq()?;
+            start = self.push(State::Split { a: start, b: s2 })?;
+            ends.extend(e2);
+        }
+        Ok((start, ends))
+    }
+
+    fn parse_seq(&mut self) -> Result<(usize, Vec<usize>), String> {
+        let mut start: Option<usize> = None;
+        let mut ends: Vec<usize> = Vec::new();
+        while let Some(ch) = self.peek() {
+            if ch == '|' || ch == ')' {
+                break;
+            }
+            let (s, e) = self.parse_quantified()?;
+            if let Some(prev_start) = start {
+                self.patch(&ends, s);
+                start = Some(prev_start);
+            } else {
+                start = Some(s);
+            }
+            ends = e;
+        }
+        if let Some(s) = start {
+            Ok((s, ends))
+        } else {
+            // Empty branch matches immediately via a split placeholder patched by caller.
+            let id = self.push(State::StartAnchor { next: usize::MAX })?;
+            // Represent epsilon with a Char-less transition: use Split patched on both? Better:
+            // reuse StartAnchor? No, StartAnchor checks index == 0. Use a literal-free Split!
+            self.states[id] = State::Split { a: id, b: id };
+            Ok((id, vec![id]))
+        }
+    }
+
+    fn parse_quantified(&mut self) -> Result<(usize, Vec<usize>), String> {
+        let atom_start_pos = self.pos;
+        let (s, e) = self.parse_atom()?;
+        match self.peek() {
+            Some('*') => {
+                self.next();
+                let split = self.push(State::Split {
+                    a: s,
+                    b: usize::MAX,
+                })?;
+                self.patch(&e, split);
+                Ok((split, vec![split]))
+            }
+            Some('+') => {
+                self.next();
+                let split = self.push(State::Split {
+                    a: s,
+                    b: usize::MAX,
+                })?;
+                self.patch(&e, split);
+                Ok((s, vec![split]))
+            }
+            Some('?') => {
+                self.next();
+                let split = self.push(State::Split {
+                    a: s,
+                    b: usize::MAX,
+                })?;
+                let mut outs = e;
+                outs.push(split);
+                Ok((split, outs))
+            }
+            Some('{') => {
+                let save = self.pos;
+                if let Some((min, max)) = self.try_parse_brace_quantifier() {
+                    let slice_end = save;
+                    self.build_bounded_repeat(atom_start_pos, slice_end, (s, e), min, max)
+                } else {
+                    self.pos = save;
+                    Ok((s, e))
+                }
+            }
+            _ => Ok((s, e)),
+        }
+    }
+
+    fn try_parse_brace_quantifier(&mut self) -> Option<(usize, Option<usize>)> {
+        if self.next() != Some('{') {
+            return None;
+        }
+        let min = self.parse_uint()?;
+        let max = match self.next()? {
+            '}' => Some(min),
+            ',' => {
+                if self.peek() == Some('}') {
+                    self.next();
+                    None
+                } else {
+                    let m = self.parse_uint()?;
+                    if self.next() != Some('}') {
+                        return None;
+                    }
+                    Some(m)
+                }
+            }
+            _ => return None,
+        };
+        if let Some(m) = max
+            && m < min
+        {
+            return None;
+        }
+        Some((min, max))
+    }
+
+    fn parse_uint(&mut self) -> Option<usize> {
+        let mut val: usize = 0;
+        let mut saw = false;
+        while let Some(ch) = self.peek() {
+            if let Some(d) = ch.to_digit(10) {
+                saw = true;
+                val = val.checked_mul(10)?.checked_add(d as usize)?;
+                self.next();
+            } else {
+                break;
+            }
+        }
+        saw.then_some(val)
+    }
+
+    fn reparse_atom(
+        &mut self,
+        atom_start_pos: usize,
+        atom_end_pos: usize,
+        restore_pos: usize,
+    ) -> Result<(usize, Vec<usize>), String> {
+        self.pos = atom_start_pos;
+        let res = self.parse_atom();
+        debug_assert_eq!(self.pos, atom_end_pos);
+        self.pos = restore_pos;
+        res
+    }
+
+    fn build_bounded_repeat(
+        &mut self,
+        atom_start_pos: usize,
+        atom_end_pos: usize,
+        first: (usize, Vec<usize>),
+        min: usize,
+        max: Option<usize>,
+    ) -> Result<(usize, Vec<usize>), String> {
+        if max.unwrap_or(min) > 100 || min > 100 {
+            return Err("repetition count is too large (max 100)".to_owned());
+        }
+        let restore_pos = self.pos;
+
+        let mut chain_start: Option<usize> = None;
+        let mut chain_ends: Vec<usize> = Vec::new();
+        let mut first_used = false;
+
+        for _ in 0..min {
+            let (s, e) = if !first_used {
+                first_used = true;
+                first.clone()
+            } else {
+                self.reparse_atom(atom_start_pos, atom_end_pos, restore_pos)?
+            };
+            if chain_start.is_none() {
+                chain_start = Some(s);
+            } else {
+                self.patch(&chain_ends, s);
+            }
+            chain_ends = e;
+        }
+
+        match max {
+            Some(m) => {
+                for _ in min..m {
+                    let (s, e) = if !first_used {
+                        first_used = true;
+                        first.clone()
+                    } else {
+                        self.reparse_atom(atom_start_pos, atom_end_pos, restore_pos)?
+                    };
+                    let split = self.push(State::Split {
+                        a: s,
+                        b: usize::MAX,
+                    })?;
+                    if chain_start.is_none() {
+                        chain_start = Some(split);
+                    } else {
+                        self.patch(&chain_ends, split);
+                    }
+                    chain_ends = e;
+                    chain_ends.push(split);
+                }
+            }
+            None => {
+                let (s, e) = if !first_used {
+                    first
+                } else {
+                    self.reparse_atom(atom_start_pos, atom_end_pos, restore_pos)?
+                };
+                let split = self.push(State::Split {
+                    a: s,
+                    b: usize::MAX,
+                })?;
+                self.patch(&e, split);
+                if chain_start.is_none() {
+                    chain_start = Some(split);
+                } else {
+                    self.patch(&chain_ends, split);
+                }
+                chain_ends = vec![split];
+            }
+        }
+
+        if let Some(s) = chain_start {
+            Ok((s, chain_ends))
+        } else {
+            let id = self.push(State::Split {
+                a: usize::MAX,
+                b: usize::MAX,
+            })?;
+            self.states[id] = State::Split { a: id, b: id };
+            Ok((id, vec![id]))
+        }
+    }
+
+    fn parse_atom(&mut self) -> Result<(usize, Vec<usize>), String> {
+        let ch = self
+            .next()
+            .ok_or_else(|| "unexpected end of pattern".to_owned())?;
+        match ch {
+            '^' => {
+                let id = self.push(State::StartAnchor { next: usize::MAX })?;
+                Ok((id, vec![id]))
+            }
+            '$' => {
+                let id = self.push(State::EndAnchor { next: usize::MAX })?;
+                Ok((id, vec![id]))
+            }
+            '.' => {
+                let id = self.push(State::Char {
+                    matcher: CharMatcher::Any,
+                    next: usize::MAX,
+                })?;
+                Ok((id, vec![id]))
+            }
+            '(' => {
+                let (s, e) = self.parse_alt()?;
+                if self.next() != Some(')') {
+                    return Err("missing closing ')'".to_owned());
+                }
+                Ok((s, e))
+            }
+            '[' => {
+                let matcher = self.parse_class()?;
+                let id = self.push(State::Char {
+                    matcher,
+                    next: usize::MAX,
+                })?;
+                Ok((id, vec![id]))
+            }
+            '\\' => {
+                let escaped = self.next().ok_or_else(|| "trailing backslash".to_owned())?;
+                let matcher = match escaped {
+                    'd' => CharMatcher::Class {
+                        negated: false,
+                        items: vec![ClassItem::Digit],
+                    },
+                    'D' => CharMatcher::Class {
+                        negated: false,
+                        items: vec![ClassItem::NotDigit],
+                    },
+                    'w' => CharMatcher::Class {
+                        negated: false,
+                        items: vec![ClassItem::Word],
+                    },
+                    'W' => CharMatcher::Class {
+                        negated: false,
+                        items: vec![ClassItem::NotWord],
+                    },
+                    's' => CharMatcher::Class {
+                        negated: false,
+                        items: vec![ClassItem::Space],
+                    },
+                    'S' => CharMatcher::Class {
+                        negated: false,
+                        items: vec![ClassItem::NotSpace],
+                    },
+                    'n' => CharMatcher::Literal('\n'),
+                    'r' => CharMatcher::Literal('\r'),
+                    't' => CharMatcher::Literal('\t'),
+                    other => CharMatcher::Literal(other),
+                };
+                let id = self.push(State::Char {
+                    matcher,
+                    next: usize::MAX,
+                })?;
+                Ok((id, vec![id]))
+            }
+            '*' | '+' | '?' => Err(format!("nothing before quantifier {ch:?}")),
+            other => {
+                let id = self.push(State::Char {
+                    matcher: CharMatcher::Literal(other),
+                    next: usize::MAX,
+                })?;
+                Ok((id, vec![id]))
+            }
+        }
+    }
+
+    fn parse_class(&mut self) -> Result<CharMatcher, String> {
+        let negated = if self.peek() == Some('^') {
+            self.next();
+            true
+        } else {
+            false
+        };
+        let mut items = Vec::new();
+        let mut first = true;
+        while let Some(ch) = self.next() {
+            if ch == ']' && !first {
+                return Ok(CharMatcher::Class { negated, items });
+            }
+            first = false;
+            let start = if ch == '\\' {
+                let esc = self
+                    .next()
+                    .ok_or_else(|| "trailing backslash in class".to_owned())?;
+                match esc {
+                    'd' => {
+                        items.push(ClassItem::Digit);
+                        continue;
+                    }
+                    'D' => {
+                        items.push(ClassItem::NotDigit);
+                        continue;
+                    }
+                    'w' => {
+                        items.push(ClassItem::Word);
+                        continue;
+                    }
+                    'W' => {
+                        items.push(ClassItem::NotWord);
+                        continue;
+                    }
+                    's' => {
+                        items.push(ClassItem::Space);
+                        continue;
+                    }
+                    'S' => {
+                        items.push(ClassItem::NotSpace);
+                        continue;
+                    }
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    other => other,
+                }
+            } else {
+                ch
+            };
+            if self.peek() == Some('-') {
+                let save = self.pos;
+                self.next();
+                if let Some(end_ch) = self.peek()
+                    && end_ch != ']'
+                {
+                    let end = if end_ch == '\\' {
+                        self.next();
+                        match self
+                            .next()
+                            .ok_or_else(|| "trailing backslash in range".to_owned())?
+                        {
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            other => other,
+                        }
+                    } else {
+                        self.next();
+                        end_ch
+                    };
+                    if end < start {
+                        return Err(format!("invalid character range {start}-{end}"));
+                    }
+                    items.push(ClassItem::Range(start, end));
+                    continue;
+                }
+                self.pos = save;
+            }
+            items.push(ClassItem::Single(start));
+        }
+        Err("missing closing ']'".to_owned())
+    }
+}
+
+impl CompiledRegex {
+    fn is_match(&self, text: &str) -> bool {
+        let chars: Vec<char> = text.chars().collect();
+        let len = chars.len();
+        for start_idx in 0..=len {
+            if self.matches_from(&chars, start_idx) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn matches_from(&self, chars: &[char], start_idx: usize) -> bool {
+        let mut current = Vec::new();
+        let mut next = Vec::new();
+        let mut visited = vec![0u32; self.states.len()];
+        let mut stamp: u32 = 1;
+
+        self.add_state(
+            self.start,
+            chars,
+            start_idx,
+            &mut current,
+            &mut visited,
+            stamp,
+        );
+        let mut pos = start_idx;
+
+        loop {
+            for &id in &current {
+                if matches!(self.states[id], State::Match) {
+                    return true;
+                }
+            }
+            if pos >= chars.len() {
+                return false;
+            }
+            let ch = chars[pos];
+            pos += 1;
+            stamp = stamp.wrapping_add(1);
+            if stamp == 0 {
+                visited.fill(0);
+                stamp = 1;
+            }
+            next.clear();
+            for &id in &current {
+                if let State::Char { matcher, next: dst } = &self.states[id]
+                    && matcher.matches(ch)
+                {
+                    self.add_state(*dst, chars, pos, &mut next, &mut visited, stamp);
+                }
+            }
+            if next.is_empty() {
+                return false;
+            }
+            std::mem::swap(&mut current, &mut next);
+        }
+    }
+
+    fn add_state(
+        &self,
+        id: usize,
+        chars: &[char],
+        pos: usize,
+        list: &mut Vec<usize>,
+        visited: &mut [u32],
+        stamp: u32,
+    ) {
+        if id == usize::MAX || visited[id] == stamp {
+            return;
+        }
+        visited[id] = stamp;
+        match &self.states[id] {
+            State::Split { a, b } => {
+                if *a != id {
+                    self.add_state(*a, chars, pos, list, visited, stamp);
+                }
+                if *b != id {
+                    self.add_state(*b, chars, pos, list, visited, stamp);
+                }
+            }
+            State::StartAnchor { next } => {
+                if pos == 0 {
+                    self.add_state(*next, chars, pos, list, visited, stamp);
+                }
+            }
+            State::EndAnchor { next } => {
+                if pos == chars.len() {
+                    self.add_state(*next, chars, pos, list, visited, stamp);
+                }
+            }
+            State::Char { .. } | State::Match => list.push(id),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -509,105 +1128,184 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn exists_and_empty_operators() {
-        assert!(evaluate_operator("exists", &json!("a"), &json!(null)).unwrap());
-        assert!(!evaluate_operator("exists", &json!(null), &json!(null)).unwrap());
-        assert!(evaluate_operator("not_exists", &json!(null), &json!(null)).unwrap());
-        assert!(evaluate_operator("is_empty", &json!(""), &json!(null)).unwrap());
-        assert!(evaluate_operator("is_empty", &json!([]), &json!(null)).unwrap());
-        assert!(evaluate_operator("is_empty", &json!({}), &json!(null)).unwrap());
-        assert!(evaluate_operator("is_empty", &json!(null), &json!(null)).unwrap());
-        assert!(!evaluate_operator("is_empty", &json!(0), &json!(null)).unwrap());
-        assert!(!evaluate_operator("is_empty", &json!(false), &json!(null)).unwrap());
-        assert!(evaluate_operator("is_not_empty", &json!("x"), &json!(null)).unwrap());
+    fn cond(left: Value, operator: &str, right: Value) -> Value {
+        json!({ "left": left, "operator": operator, "right": right })
     }
 
     #[test]
-    fn equals_compares_strictly_without_coercion() {
-        assert!(evaluate_operator("equals", &json!(1), &json!(1.0)).unwrap());
-        assert!(evaluate_operator("equals", &json!(null), &json!(null)).unwrap());
-        assert!(!evaluate_operator("equals", &json!(null), &json!(false)).unwrap());
-        let err = evaluate_operator("equals", &json!(1), &json!("1")).unwrap_err();
+    fn equals_and_not_equals_strict_types() {
+        assert!(evaluate_one(&cond(json!(42), "equals", json!(42))).unwrap());
+        assert!(evaluate_one(&cond(json!(42), "equals", json!(42.0))).unwrap());
+        assert!(!evaluate_one(&cond(json!(42), "equals", json!(43))).unwrap());
+        assert!(evaluate_one(&cond(json!("a"), "equals", json!("a"))).unwrap());
+        assert!(evaluate_one(&cond(json!(true), "equals", json!(true))).unwrap());
+        assert!(evaluate_one(&cond(json!(null), "equals", json!(null))).unwrap());
+        assert!(!evaluate_one(&cond(json!(null), "equals", json!("a"))).unwrap());
+        assert!(evaluate_one(&cond(json!(null), "not_equals", json!("a"))).unwrap());
+        assert!(evaluate_one(&cond(json!(1), "not_equals", json!(2))).unwrap());
+
+        let err = evaluate_one(&cond(json!("42"), "equals", json!(42))).unwrap_err();
         assert_eq!(err.code, "type_mismatch");
-        assert!(err.message.contains("String(...)"));
-        assert!(evaluate_operator("not_equals", &json!("a"), &json!("b")).unwrap());
-        let err = evaluate_operator("not_equals", &json!(true), &json!(1)).unwrap_err();
+        assert!(err.message.contains("matching types"));
+
+        let err = evaluate_one(&cond(json!(true), "equals", json!(1))).unwrap_err();
         assert_eq!(err.code, "type_mismatch");
+    }
+
+    #[test]
+    fn existence_and_emptiness() {
+        assert!(evaluate_one(&cond(json!(""), "exists", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!(0), "exists", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!(false), "exists", json!(null))).unwrap());
+        assert!(!evaluate_one(&cond(json!(null), "exists", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!(null), "not_exists", json!(null))).unwrap());
+
+        assert!(evaluate_one(&cond(json!(null), "is_empty", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!("  "), "is_empty", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!([]), "is_empty", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!({}), "is_empty", json!(null))).unwrap());
+        assert!(!evaluate_one(&cond(json!(0), "is_empty", json!(null))).unwrap());
+        assert!(!evaluate_one(&cond(json!(false), "is_empty", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!([1]), "is_not_empty", json!(null))).unwrap());
     }
 
     #[test]
     fn text_and_list_operators() {
-        assert!(evaluate_operator("contains", &json!("hello world"), &json!("world")).unwrap());
-        assert!(evaluate_operator("not_contains", &json!("hello"), &json!("xyz")).unwrap());
-        assert!(evaluate_operator("contains", &json!([1, 2, 3]), &json!(2.0)).unwrap());
-        assert!(!evaluate_operator("contains", &json!([1, 2, 3]), &json!("2")).unwrap());
-        assert!(evaluate_operator("starts_with", &json!("ironpipe"), &json!("iron")).unwrap());
-        assert!(evaluate_operator("ends_with", &json!("ironpipe"), &json!("pipe")).unwrap());
-        let err = evaluate_operator("starts_with", &json!(123), &json!("1")).unwrap_err();
+        assert!(evaluate_one(&cond(json!("hello world"), "contains", json!("world"))).unwrap());
+        assert!(evaluate_one(&cond(json!("hello"), "not_contains", json!("xyz"))).unwrap());
+        assert!(evaluate_one(&cond(json!("hello"), "starts_with", json!("he"))).unwrap());
+        assert!(evaluate_one(&cond(json!("hello"), "ends_with", json!("lo"))).unwrap());
+        assert!(evaluate_one(&cond(json!([1, "a", true]), "contains", json!("a"))).unwrap());
+        assert!(!evaluate_one(&cond(json!([1, "a"]), "contains", json!("1"))).unwrap());
+        assert!(evaluate_one(&cond(json!([1, 2]), "not_contains", json!(3))).unwrap());
+
+        let err = evaluate_one(&cond(json!(123), "contains", json!("1"))).unwrap_err();
         assert_eq!(err.code, "type_mismatch");
-        let err = evaluate_operator("matches", &json!("abc"), &json!("a.*")).unwrap_err();
-        assert_eq!(err.code, "operator_unavailable");
+        let err = evaluate_one(&cond(json!(null), "starts_with", json!("a"))).unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
     }
 
     #[test]
-    fn number_operators_reject_strings() {
-        assert!(evaluate_operator("greater", &json!(5), &json!(3)).unwrap());
-        assert!(evaluate_operator("greater_or_equal", &json!(5), &json!(5.0)).unwrap());
-        assert!(evaluate_operator("less", &json!(-1), &json!(0)).unwrap());
-        assert!(evaluate_operator("less_or_equal", &json!(2), &json!(2)).unwrap());
-        let err = evaluate_operator("greater", &json!("5"), &json!(3)).unwrap_err();
-        assert_eq!(err.code, "type_mismatch");
-        assert!(err.message.contains("Number(...)"));
-    }
-
-    #[test]
-    fn date_operators_respect_timezones() {
-        // 2026-01-01T10:00:00+02:00 is 08:00:00Z, which is before 09:00:00Z
+    fn regex_matches_and_invalid_pattern() {
+        assert!(evaluate_one(&cond(json!("order-123"), "matches", json!(r"^order-\d+$"))).unwrap());
         assert!(
-            evaluate_operator(
+            !evaluate_one(&cond(json!("order-abc"), "matches", json!(r"^order-\d+$"))).unwrap()
+        );
+        assert!(evaluate_one(&cond(json!("cat"), "matches", json!(r"c(a|o)t"))).unwrap());
+        assert!(evaluate_one(&cond(json!("aaa"), "matches", json!(r"^a{2,4}$"))).unwrap());
+        assert!(!evaluate_one(&cond(json!("a"), "matches", json!(r"^a{2,4}$"))).unwrap());
+        assert!(evaluate_one(&cond(json!("abc"), "matches", json!(r"[a-z]+"))).unwrap());
+        assert!(evaluate_one(&cond(json!("123"), "matches", json!(r"[^a-z]+"))).unwrap());
+
+        let err = evaluate_one(&cond(json!("abc"), "matches", json!(r"[unclosed"))).unwrap_err();
+        assert_eq!(err.code, "invalid_pattern");
+
+        // ReDoS-style pattern finishes instantly in Thompson NFA.
+        let evil = "(a+)+$";
+        let input = format!("{}b", "a".repeat(30));
+        assert!(!evaluate_one(&cond(json!(input), "matches", json!(evil))).unwrap());
+    }
+
+    #[test]
+    fn number_and_boolean_operators() {
+        assert!(evaluate_one(&cond(json!(10), "greater", json!(5))).unwrap());
+        assert!(evaluate_one(&cond(json!(5), "greater_or_equal", json!(5))).unwrap());
+        assert!(evaluate_one(&cond(json!(3), "less", json!(5))).unwrap());
+        assert!(evaluate_one(&cond(json!(5), "less_or_equal", json!(5))).unwrap());
+        assert!(evaluate_one(&cond(json!(true), "is_true", json!(null))).unwrap());
+        assert!(evaluate_one(&cond(json!(false), "is_false", json!(null))).unwrap());
+
+        let err = evaluate_one(&cond(json!("10"), "greater", json!(5))).unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
+        let err = evaluate_one(&cond(json!(1), "is_true", json!(null))).unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
+        let err = evaluate_one(&cond(json!("false"), "is_false", json!(null))).unwrap_err();
+        assert_eq!(err.code, "type_mismatch");
+    }
+
+    #[test]
+    fn dates_with_timezones() {
+        // 10:00+02:00 is the exact same instant as 08:00Z.
+        assert!(
+            !evaluate_one(&cond(
+                json!("2026-06-01T10:00:00+02:00"),
                 "before",
-                &json!("2026-01-01T10:00:00+02:00"),
-                &json!("2026-01-01T09:00:00Z")
-            )
+                json!("2026-06-01T08:00:00Z")
+            ))
             .unwrap()
         );
-        // 2026-01-01T08:00:00-05:00 is 13:00:00Z, which is after 12:00:00Z
         assert!(
-            evaluate_operator(
+            !evaluate_one(&cond(
+                json!("2026-06-01T10:00:00+02:00"),
                 "after",
-                &json!("2026-01-01T08:00:00-05:00"),
-                &json!("2026-01-01T12:00:00Z")
-            )
+                json!("2026-06-01T08:00:00Z")
+            ))
             .unwrap()
         );
-        assert!(evaluate_operator("before", &json!("2026-01-01"), &json!("2026-01-02")).unwrap());
+        // 09:00+02:00 == 07:00Z < 08:00Z.
+        assert!(
+            evaluate_one(&cond(
+                json!("2026-06-01T09:00:00+02:00"),
+                "before",
+                json!("2026-06-01T08:00:00Z")
+            ))
+            .unwrap()
+        );
+        // 09:00-04:00 == 13:00Z > 08:00Z.
+        assert!(
+            evaluate_one(&cond(
+                json!("2026-06-01T09:00:00-04:00"),
+                "after",
+                json!("2026-06-01T08:00:00Z")
+            ))
+            .unwrap()
+        );
+        assert!(evaluate_one(&cond(json!("2026-01-01"), "before", json!("2026-01-02"))).unwrap());
+
         let err =
-            evaluate_operator("before", &json!("not-a-date"), &json!("2026-01-02")).unwrap_err();
+            evaluate_one(&cond(json!("not-a-date"), "before", json!("2026-01-01"))).unwrap_err();
         assert_eq!(err.code, "invalid_date");
     }
 
     #[test]
-    fn boolean_operators_reject_non_bools() {
-        assert!(evaluate_operator("is_true", &json!(true), &json!(null)).unwrap());
-        assert!(evaluate_operator("is_false", &json!(false), &json!(null)).unwrap());
-        let err = evaluate_operator("is_true", &json!(1), &json!(null)).unwrap_err();
-        assert_eq!(err.code, "type_mismatch");
+    fn match_all_and_any() {
+        let all = json!({
+            "match": "all",
+            "conditions": [
+                cond(json!(5), "greater", json!(1)),
+                cond(json!("hi"), "equals", json!("hi"))
+            ]
+        });
+        assert!(evaluate_conditions(&all).unwrap());
+
+        let any = json!({
+            "match": "any",
+            "conditions": [
+                cond(json!(0), "greater", json!(1)),
+                cond(json!("hi"), "equals", json!("hi"))
+            ]
+        });
+        assert!(evaluate_conditions(&any).unwrap());
     }
 
     #[test]
-    fn dot_path_blocks_prototype_pollution() {
-        assert_eq!(parse_dot_path("user.name").unwrap(), vec!["user", "name"]);
+    fn dot_path_rejects_prototype_keys() {
         for bad in [
+            "__proto__",
+            "a.__proto__.b",
+            "constructor",
+            "a.prototype.x",
             "",
             "a..b",
-            ".a",
-            "a.",
-            "__proto__",
-            "a.constructor.b",
-            "prototype",
         ] {
-            assert!(parse_dot_path(bad).is_err(), "expected error for {bad:?}");
+            assert!(
+                parse_dot_path(bad).is_err(),
+                "expected {bad:?} to be rejected"
+            );
         }
+        assert_eq!(
+            parse_dot_path("user.address.city").unwrap(),
+            vec!["user", "address", "city"]
+        );
     }
 }
