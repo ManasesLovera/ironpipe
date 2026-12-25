@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "name": "Support chatbot",
+  "settings": {
+    "timezone": "America/Santo_Domingo",
+    "timeout_ms": 300000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "chat",
+      "type": "trigger.chat",
+      "type_version": 1,
+      "name": "Chat message",
+      "position": { "x": 0, "y": 0 },
+      "params": { "path": "support" }
+    },
+    {
+      "id": "urgent",
+      "type": "logic.if",
+      "type_version": 1,
+      "name": "Is it urgent?",
+      "position": { "x": 260, "y": 0 },
+      "params": { "condition": "{{ $json.message.includes('down') }}" },
+      "disabled": false,
+      "notes": "",
+      "on_error": "stop",
+      "always_output": false,
+      "retry": { "max_attempts": 1, "delay_ms": 1000, "backoff": "fixed" },
+      "timeout_ms": 60000,
+      "mock_output": null
+    }
+  ],
+  "edges": [
+    { "from": "chat", "output": "main", "to": "urgent", "input": "main" }
+  ]
+}

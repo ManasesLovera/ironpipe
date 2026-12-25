@@ -162,9 +162,9 @@ send a message or payment twice. Waiting runs stay waiting.
 | Name | Value |
 | --- | --- |
 | `$json` | The current item's JSON |
-| `$items` | JSON of all input items |
+| `$items` | Array with the JSON object of each input item, without a `json` wrapper |
 | `$index` | Index of the current item |
-| `$steps.<id>` | `{ json, items }` of a finished step; `json` is its first item |
+| `$steps.<id>` | `{ json, items }` of a finished step; `items` has the shape of `$items` and `json` is its first entry |
 | `$run` | `{ id, mode, started_at }` |
 | `$workflow` | `{ id, name }` |
 | `$vars` | Workspace variables |
@@ -304,6 +304,45 @@ pub struct ParamField {
 `ParamKind` is one of `Text`, `LongText`, `Number`, `Boolean`, `Select(options)`, `Json`,
 `Code`, `KeyValue`, `List(fields)`, `Conditions`, `Credential(type)`, `Workflow`, `Cron`,
 `Duration`, or `FormFields`.
+
+### Parameter values
+
+The JSON each `ParamKind` stores. Steps and the editor both rely on these shapes. Any value in a
+field that allows expressions can also be a string with `{{ }}`.
+
+| Kind | Stored value |
+| --- | --- |
+| `Text`, `LongText`, `Code`, `Cron` | String |
+| `Number`, `Boolean`, `Json` | The JSON value itself |
+| `Select` | The option's `value` |
+| `KeyValue` | `[{ "name": "Accept", "value": "text/plain" }]`, in order; names may repeat |
+| `List(fields)` | Array of objects with those fields |
+| `Conditions` | `{ "match": "all", "conditions": [{ "left": ..., "operator": "equals", "right": ... }] }`; `match` is `all` or `any` |
+| `Credential`, `Workflow` | The ID as a string |
+| `Duration` | Whole milliseconds as a number |
+| `FormFields` | `[{ "key", "label", "type", "required", "placeholder", "options" }]`; `type` is `text`, `long_text`, `email`, `number`, `date`, `select`, or `checkbox`; `options` is an array of strings |
+
+Condition operators, where the unary ones ignore `right`:
+
+- **Any type:** `equals`, `not_equals`, `exists`, `not_exists`, `is_empty`, `is_not_empty`
+- **Text:** `contains`, `not_contains`, `starts_with`, `ends_with`, `matches`; the first two also
+  work on lists
+- **Numbers:** `greater`, `greater_or_equal`, `less`, `less_or_equal`
+- **Dates:** `before`, `after`
+- **Booleans:** `is_true`, `is_false`
+
+### Credential types
+
+| Type | Fields |
+| --- | --- |
+| `basic` | `username`, `password` |
+| `bearer` | `token` |
+| `header` | `name`, `value` |
+| `ai` | `base_url`, `api_key` (optional) |
+| `telegram` | `token` |
+
+A `Credential` field accepts one type. A step that supports several has a select for the type and
+one credential field per type, shown with `show_when`.
 
 ### Store traits
 
