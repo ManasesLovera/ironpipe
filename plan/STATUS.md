@@ -39,7 +39,7 @@ without waiting for the rest of the earlier wave.
 | [17](tasks/17-canvas.md) | Workflow canvas | 3 | 10 | `feat/17-workflow-canvas` | done |
 | [18](tasks/18-inspector.md) | Step inspector and data viewer | 3 | 10 | `feat/18-step-inspector-and-data-viewer` | done |
 | [19](tasks/19-workflow-list.md) | Workflow list and version screens | 3 | 10 | `feat/19-workflow-list-and-version-screens` | done |
-| [11](tasks/11-durability.md) | Suspend, resume, recovery, and sub-workflows | 4 | 04, 05 | `feat/11-durability` | todo |
+| [11](tasks/11-durability.md) | Suspend, resume, recovery, and sub-workflows | 4 | 04, 05 | `feat/11-durability-suspend-recovery-sub-workf` | done |
 | [12](tasks/12-cli-run.md) | Offline command line | 4 | 03, 04, 05, 06, 07, 08 | `feat/12-offline-command-line` | done |
 | [13](tasks/13-server-base.md) | Server, authentication, and setup | 4 | 04, 05 | `feat/13-server-authentication-and-setup` | done |
 | [14](tasks/14-workflow-api.md) | Workflow and version API | 5 | 06, 13 | `feat/14-workflow-api` | todo |
