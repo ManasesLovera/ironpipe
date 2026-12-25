@@ -108,11 +108,6 @@ async fn login(
     jar: CookieJar,
     ApiJson(request): ApiJson<LoginRequest>,
 ) -> Result<(CookieJar, Json<Me>), ApiError> {
-    let key = client.limiter_key();
-    let now = state.clock().now();
-    if let Some(wait) = state.limiter().retry_after("login", &key, now) {
-        return Err(ApiError::rate_limited(wait.as_secs().max(1)));
-    }
     let Some(owner) = state.store().owner().await? else {
         return Err(ApiError::conflict(
             "setup_required",
@@ -122,12 +117,15 @@ async fn login(
     if request.password.is_empty() {
         return Err(ApiError::field("password", "Enter your password."));
     }
+    let key = client.limiter_key();
+    let now = state.clock().now();
+    if let Err(wait) = state.limiter().begin_attempt("login", &key, now) {
+        return Err(ApiError::rate_limited(wait.as_secs().max(1)));
+    }
     if request.password.len() > MAX_PASSWORD_BYTES {
-        state.limiter().record_failure("login", &key, now);
         return Err(ApiError::wrong_password());
     }
     if !verify_password(request.password, owner.password_hash).await? {
-        state.limiter().record_failure("login", &key, now);
         return Err(ApiError::wrong_password());
     }
     state.limiter().clear("login", &key);

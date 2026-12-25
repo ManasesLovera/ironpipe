@@ -291,38 +291,34 @@ impl RateLimiter {
         Self::default()
     }
 
-    /// Returns how long the client must wait if it reached the limit.
-    pub(crate) fn retry_after(
+    /// Reserves one attempt for the client, atomically checking and counting it.
+    ///
+    /// Call this before any slow work such as password hashing. An attempt stays
+    /// counted until [`RateLimiter::clear`] removes it after a success, so a burst
+    /// of concurrent requests cannot observe fewer failures than are in flight.
+    /// Returns how long to wait when the client has reached the limit.
+    pub(crate) fn begin_attempt(
         &self,
         scope: &str,
         client: &str,
         now: DateTime<Utc>,
-    ) -> Option<std::time::Duration> {
+    ) -> Result<(), std::time::Duration> {
         let key = rate_key(scope, client);
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         prune(&mut failures, now);
-        let queue = failures.get(&key)?;
-        if queue.len() < LOGIN_MAX_FAILURES {
-            return None;
+        if let Some(queue) = failures.get(&key)
+            && queue.len() >= LOGIN_MAX_FAILURES
+        {
+            let oldest = queue.front().copied().unwrap_or(now);
+            let elapsed = now.signed_duration_since(oldest).num_seconds().max(0);
+            let remaining = (LOGIN_WINDOW_SECS - elapsed).clamp(1, LOGIN_WINDOW_SECS) as u64;
+            return Err(std::time::Duration::from_secs(remaining));
         }
-        let oldest = queue.front()?;
-        let elapsed = now.signed_duration_since(*oldest).num_seconds().max(0);
-        let remaining = (LOGIN_WINDOW_SECS - elapsed).clamp(1, LOGIN_WINDOW_SECS) as u64;
-        Some(std::time::Duration::from_secs(remaining))
-    }
-
-    /// Records a failed attempt.
-    pub(crate) fn record_failure(&self, scope: &str, client: &str, now: DateTime<Utc>) {
-        let key = rate_key(scope, client);
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        prune(&mut failures, now);
         if failures.len() >= 4096 {
             failures.clear();
         }
-        let queue = failures.entry(key).or_default();
-        if queue.len() < LOGIN_MAX_FAILURES {
-            queue.push_back(now);
-        }
+        failures.entry(key).or_default().push_back(now);
+        Ok(())
     }
 
     /// Clears the failures after a successful attempt.
@@ -369,23 +365,26 @@ mod tests {
         let limiter = RateLimiter::new();
         let mut now = DateTime::from_timestamp(1_767_225_600, 0).expect("valid timestamp");
         for _ in 0..LOGIN_MAX_FAILURES {
-            assert!(limiter.retry_after("login", "127.0.0.1", now).is_none());
-            limiter.record_failure("login", "127.0.0.1", now);
+            assert!(limiter.begin_attempt("login", "127.0.0.1", now).is_ok());
         }
         let wait = limiter
-            .retry_after("login", "127.0.0.1", now)
-            .expect("limited");
+            .begin_attempt("login", "127.0.0.1", now)
+            .expect_err("limited");
         assert!(wait.as_secs() >= 59);
         // Other clients and scopes are independent.
-        assert!(limiter.retry_after("login", "127.0.0.2", now).is_none());
-        assert!(limiter.retry_after("setup", "127.0.0.1", now).is_none());
+        assert!(limiter.begin_attempt("login", "127.0.0.2", now).is_ok());
+        assert!(limiter.begin_attempt("setup", "127.0.0.1", now).is_ok());
 
         limiter.clear("login", "127.0.0.1");
-        assert!(limiter.retry_after("login", "127.0.0.1", now).is_none());
-        limiter.record_failure("login", "127.0.0.1", now);
+        assert!(limiter.begin_attempt("login", "127.0.0.1", now).is_ok());
+        // The reserved attempt is counted until cleared, so the limit holds again.
+        for _ in 1..LOGIN_MAX_FAILURES {
+            assert!(limiter.begin_attempt("login", "127.0.0.1", now).is_ok());
+        }
+        assert!(limiter.begin_attempt("login", "127.0.0.1", now).is_err());
 
         now += chrono::Duration::seconds(LOGIN_WINDOW_SECS);
-        assert!(limiter.retry_after("login", "127.0.0.1", now).is_none());
+        assert!(limiter.begin_attempt("login", "127.0.0.1", now).is_ok());
     }
 
     #[tokio::test]

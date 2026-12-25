@@ -565,3 +565,34 @@ async fn logout_with_a_bearer_token_succeeds_without_a_session() {
     let me = app.call(Method::GET, "/api/me").bearer(value).send().await;
     assert_eq!(me.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn concurrent_wrong_logins_cannot_bypass_the_rate_limit() {
+    let app = TestApp::new().await;
+    app.setup().await;
+
+    let requests = (0..10).map(|_| {
+        app.call(Method::POST, "/api/login")
+            .json(json!({ "password": "wrong password" }))
+            .send()
+    });
+    let responses = futures_util::future::join_all(requests).await;
+
+    let mut wrong = 0;
+    let mut limited = 0;
+    for response in responses {
+        match response.status {
+            StatusCode::UNAUTHORIZED => {
+                assert_eq!(response.error_code(), "wrong_password");
+                wrong += 1;
+            }
+            StatusCode::TOO_MANY_REQUESTS => {
+                assert_eq!(response.error_code(), "rate_limited");
+                limited += 1;
+            }
+            other => panic!("unexpected status {other}: {}", response.text),
+        }
+    }
+    assert_eq!(wrong, 5, "at most five password verifications may run");
+    assert_eq!(limited, 5);
+}

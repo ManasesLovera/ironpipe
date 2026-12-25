@@ -65,11 +65,10 @@ async fn setup(
     if let Some(expected) = state.setup_code() {
         let key = client.limiter_key();
         let now = state.clock().now();
-        if let Some(wait) = state.limiter().retry_after("setup", &key, now) {
+        if let Err(wait) = state.limiter().begin_attempt("setup", &key, now) {
             return Err(ApiError::rate_limited(seconds_or_one(wait)));
         }
         if !code_matches(expected, request.setup_code.as_deref()) {
-            state.limiter().record_failure("setup", &key, now);
             return Err(ApiError::forbidden(
                 "setup_code_invalid",
                 "The setup code is not correct. Check the terminal where ironpipe is running.",

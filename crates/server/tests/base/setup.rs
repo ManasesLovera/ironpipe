@@ -253,3 +253,42 @@ async fn local_setup_does_not_need_a_code() {
         .await;
     assert_eq!(ok.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn concurrent_wrong_setup_codes_cannot_bypass_the_rate_limit() {
+    let app = TestApp::with_overrides(ConfigOverrides {
+        listen: Some("0.0.0.0:7878".parse().unwrap()),
+        ..ConfigOverrides::default()
+    })
+    .await;
+
+    let requests = (0..10).map(|_| {
+        app.call(Method::POST, "/api/setup")
+            .json(json!({
+                "password": PASSWORD,
+                "timezone": "UTC",
+                "setup_code": "wrong"
+            }))
+            .send()
+    });
+    let responses = futures_util::future::join_all(requests).await;
+
+    let mut rejected = 0;
+    let mut limited = 0;
+    for response in responses {
+        match response.status {
+            StatusCode::FORBIDDEN => {
+                assert_eq!(response.error_code(), "setup_code_invalid");
+                rejected += 1;
+            }
+            StatusCode::TOO_MANY_REQUESTS => {
+                assert_eq!(response.error_code(), "rate_limited");
+                limited += 1;
+            }
+            other => panic!("unexpected status {other}: {}", response.text),
+        }
+    }
+    assert_eq!(rejected, 5, "only five setup code checks may run");
+    assert_eq!(limited, 5);
+    assert_eq!(app.get("/api/setup").await.json["required"], json!(true));
+}
