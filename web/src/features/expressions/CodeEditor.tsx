@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 
 import { DATA_VARIABLES, filterSuggestions, suggestionsFor, wantsSuggestions, type Suggestion, type SuggestionSources } from "./completions";
 import { fieldExpression, fieldsOf, parseDraggedPath, planInsertion, planScriptInsertion, type FieldInfo } from "./paths";
-import { problemLines, scriptProblems } from "./script";
+import { adjustScriptTestMessage, problemLines, scriptProblems } from "./script";
 import { ExpressionSourcesContext } from "./sources";
 import { earlierSteps } from "./steps";
 import { expressionAt, parseTemplate, pathToken } from "./template";
@@ -195,23 +195,22 @@ interface SurfaceProps {
   invalid?: boolean;
   placeholderText: string;
   completions: CompletionSources;
+  full: boolean;
   viewRef: MutableRefObject<EditorView | null>;
   onChange: (value: string) => void;
   onBlur: () => void;
   onEscape?: () => void;
-  onDragging: (dragging: boolean) => void;
 }
 
 /** One CodeMirror instance. The inline field and the full-size view never coexist. */
 function EditorSurface({
   id, value, language, multiline, ariaLabel, describedBy, invalid, placeholderText,
-  completions, viewRef, onChange, onBlur, onEscape, onDragging,
+  completions, full, viewRef, onChange, onBlur, onEscape,
 }: SurfaceProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const localViewRef = useRef<EditorView | null>(null);
   const callbacksRef = useRef({ onChange, onBlur });
   const escapeRef = useRef(onEscape);
-  const draggingRef = useRef(onDragging);
   const valueRef = useRef(value);
   const latestRef = useRef({ ariaLabel, describedBy, invalid, placeholderText, completions });
   const applyingExternalRef = useRef(false);
@@ -222,7 +221,6 @@ function EditorSurface({
   useEffect(() => {
     callbacksRef.current = { onChange, onBlur };
     escapeRef.current = onEscape;
-    draggingRef.current = onDragging;
     valueRef.current = value;
     latestRef.current = { ariaLabel, describedBy, invalid, placeholderText, completions };
   });
@@ -272,7 +270,9 @@ function EditorSurface({
       drawSelection(),
       EditorView.lineWrapping,
       placeholder(initial.placeholderText),
-      tooltips({ parent: document.body }),
+      // The full-size editor lives in a modal dialog: tooltips inside the host
+      // stay outside the aria-hidden area Radix puts around the rest of the page.
+      tooltips({ parent: full ? host : document.body }),
       syntaxHighlighting(highlightStyle),
       keymap.of(keyBindings),
       attrsCompartment.of(
@@ -285,20 +285,6 @@ function EditorSurface({
         blur: () => {
           callbacksRef.current.onBlur();
           return false;
-        },
-        drop: (event, target) => {
-          const path = parseDraggedPath(event.dataTransfer?.getData(PATH_MIME) ?? null);
-          if (!path) return false;
-          event.preventDefault();
-          draggingRef.current(false);
-          let position: number | undefined;
-          try {
-            position = target.posAtCoords({ x: event.clientX, y: event.clientY }) ?? undefined;
-          } catch {
-            // Layout is unavailable in tests; insert at the cursor instead.
-          }
-          insertAtCursor(target, fieldExpression("$json", path), language, position);
-          return true;
         },
       }),
       ...(multiline
@@ -345,7 +331,7 @@ function EditorSurface({
       if (localViewRef.current === view) localViewRef.current = null;
       if (viewRef.current === view) viewRef.current = null;
     };
-  }, [attrsCompartment, completionCompartment, id, language, multiline, viewRef]);
+  }, [attrsCompartment, completionCompartment, full, id, language, multiline, viewRef]);
 
   // Keep external value changes, such as undo or a reopened full-size view, in sync.
   useEffect(() => {
@@ -449,6 +435,7 @@ export default function CodeEditor(props: ExpressionEditorProps) {
   const [previewReply, setPreviewReply] = useState<Reply | null>(null);
   const [testReply, setTestReply] = useState<Reply | null>(null);
   const [fullSize, setFullSize] = useState(false);
+  const fullSizeTriggerRef = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuFields, setMenuFields] = useState<Map<string, FieldInfo[]>>(new Map());
@@ -639,7 +626,11 @@ export default function CodeEditor(props: ExpressionEditorProps) {
     api.previewExpression(body).then(
       (result) => {
         if (testSequence.current !== current) return;
-        setTestReply(result.ok ? { key, status: "ok", value: result.value } : { key, status: "error", message: result.message });
+        setTestReply(
+          result.ok
+            ? { key, status: "ok", value: result.value }
+            : { key, status: "error", message: adjustScriptTestMessage(result.message) },
+        );
       },
       (error: unknown) => {
         if (testSequence.current !== current) return;
@@ -666,6 +657,21 @@ export default function CodeEditor(props: ExpressionEditorProps) {
     if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
     setDragging(false);
   };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    setDragging(false);
+    const path = parseDraggedPath(event.dataTransfer?.getData(PATH_MIME) ?? null);
+    if (!path) return;
+    const view = viewRef.current;
+    if (!view) return;
+    event.preventDefault();
+    let position: number | undefined;
+    try {
+      position = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? undefined;
+    } catch {
+      // Layout is unavailable in tests; insert at the cursor instead.
+    }
+    insertAtCursor(view, fieldExpression("$json", path), language, position);
+  };
 
   const onMenuOpenChange = (open: boolean) => {
     setMenuOpen(open);
@@ -687,11 +693,11 @@ export default function CodeEditor(props: ExpressionEditorProps) {
       invalid={full ? undefined : invalid}
       placeholderText={placeholderText}
       completions={completions}
+      full={full}
       viewRef={viewRef}
       onChange={onChange}
       onBlur={onBlur}
       onEscape={full ? () => setFullSize(false) : undefined}
-      onDragging={setDragging}
     />
   );
 
@@ -746,7 +752,7 @@ export default function CodeEditor(props: ExpressionEditorProps) {
         Test script
       </Button>
       {!fullSize && (
-        <Button type="button" variant="ghost" size="xs" onClick={() => setFullSize(true)} title="Open the full-size editor">
+        <Button ref={fullSizeTriggerRef} type="button" variant="ghost" size="xs" onClick={() => setFullSize(true)} title="Open the full-size editor">
           <Maximize2Icon aria-hidden />
           Full size
         </Button>
@@ -766,6 +772,8 @@ export default function CodeEditor(props: ExpressionEditorProps) {
           data-invalid={invalid ? "true" : undefined}
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
+          onDragEnd={() => setDragging(false)}
+          onDrop={onDrop}
         >
           {surface(id, false)}
         </div>
@@ -874,7 +882,17 @@ export default function CodeEditor(props: ExpressionEditorProps) {
 
       <Dialog open={fullSize} onOpenChange={setFullSize}>
         {fullSize && (
-          <DialogContent className="flex h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:max-w-none">
+          <DialogContent
+            className="flex h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:max-w-none"
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              viewRef.current?.focus();
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              fullSizeTriggerRef.current?.focus();
+            }}
+          >
             <div className="flex shrink-0 flex-col gap-1 border-b p-4 pr-12">
               <DialogTitle className="text-lg">JavaScript editor</DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
@@ -886,6 +904,8 @@ export default function CodeEditor(props: ExpressionEditorProps) {
                 className={cn("ip-code ip-code-script ip-code-full min-h-0 flex-1", dragging && "ip-code-drop")}
                 onDragOver={onDragOver}
                 onDragLeave={onDragLeave}
+                onDragEnd={() => setDragging(false)}
+                onDrop={onDrop}
               >
                 {surface(`${id}-full`, true)}
               </div>

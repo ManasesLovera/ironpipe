@@ -402,6 +402,33 @@ describe("expression editor", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
+  it("inserts a dragged path dropped on the gutter wrapper and clears the drop state", async () => {
+    renderEditor({ initial: "" });
+    const view = await getView();
+    const wrapper = view.dom.closest(".ip-code");
+    if (!wrapper) throw new Error("The editor wrapper is missing");
+    const transfer = {
+      types: [PATH_MIME],
+      getData: (type: string) => (type === PATH_MIME ? JSON.stringify(["customer name"]) : ""),
+      dropEffect: "none",
+    };
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: transfer });
+    await act(async () => {
+      wrapper.dispatchEvent(over);
+    });
+    expect(wrapper).toHaveClass("ip-code-drop");
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: transfer });
+    Object.defineProperty(drop, "clientX", { value: 0 });
+    Object.defineProperty(drop, "clientY", { value: 0 });
+    await act(async () => {
+      wrapper.dispatchEvent(drop);
+    });
+    await waitFor(() => expect(view.state.doc.toString()).toBe('{{ $json["customer name"] }}'));
+    expect(wrapper).not.toHaveClass("ip-code-drop");
+  });
+
   it("wires through the task 18 inspector interface", async () => {
     const descriptor: NodeDescriptor = {
       type: "action.http",
@@ -512,12 +539,29 @@ describe("script editor", () => {
     });
   });
 
-  it("shows a script test error below the field", async () => {
-    collectPreview(() => previewError("Line 2: ReferenceError: nope is not defined"));
+  it("shows a script test error below the field with the editor's line number", async () => {
+    // The engine reports the position inside the IIFE wrapper, one line below the script.
+    collectPreview(() => previewError("ReferenceError: nope is not defined (line 2, column 7)"));
     renderEditor({ language: "javascript", multiline: true, initial: "const x = nope;\nreturn x;" });
     await getView();
     await userEvent.setup().click(screen.getByRole("button", { name: "Test script" }));
-    expect(await screen.findByText("Line 2: ReferenceError: nope is not defined", {}, WAIT)).toBeInTheDocument();
+    expect(
+      await screen.findByText("ReferenceError: nope is not defined (line 1, column 7)", {}, WAIT),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a script test error on a later line at the same line as the editor", async () => {
+    collectPreview(() => previewError("TypeError: missing is not a function (line 4, column 3)"));
+    renderEditor({
+      language: "javascript",
+      multiline: true,
+      initial: "const a = 1;\nconst b = 2;\nconst c = 3;\nreturn missing();",
+    });
+    await getView();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Test script" }));
+    expect(
+      await screen.findByText("TypeError: missing is not a function (line 3, column 3)", {}, WAIT),
+    ).toBeInTheDocument();
   });
 
   it("inserts a bare path from the Insert data menu without template braces", async () => {
@@ -575,6 +619,7 @@ describe("script editor", () => {
     const dialog = await screen.findByRole("dialog", { name: "JavaScript editor" }, WAIT);
     expect(document.querySelectorAll(".cm-editor")).toHaveLength(1);
     const fullTextbox = within(dialog).getByRole("textbox", { name: "JavaScript editor" });
+    await waitFor(() => expect(fullTextbox).toHaveFocus(), WAIT);
     const fullView = EditorView.findFromDOM(fullTextbox);
     expect(fullView).not.toBeNull();
     await replaceText(fullView!, "return { ok: false };");
@@ -584,8 +629,29 @@ describe("script editor", () => {
     });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), WAIT);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Full size" })).toHaveFocus(), WAIT);
     const inline = await getView();
     expect(inline.state.doc.toString()).toBe("return { ok: false };");
+  });
+
+  it("keeps full-size completion tooltips outside aria-hidden", async () => {
+    renderEditor({ language: "javascript", multiline: true, initial: "" });
+    await getView();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Full size" }));
+    const dialog = await screen.findByRole("dialog", { name: "JavaScript editor" }, WAIT);
+    const fullTextbox = within(dialog).getByRole("textbox", { name: "JavaScript editor" });
+    const fullView = EditorView.findFromDOM(fullTextbox);
+    if (!fullView) throw new Error("The full-size editor is missing");
+    await replaceText(fullView, "$");
+    await act(async () => {
+      fullView.focus();
+      startCompletion(fullView);
+    });
+    await waitFor(() => expect(document.querySelector(".cm-tooltip-autocomplete")).not.toBeNull(), WAIT);
+    const tooltip = document.querySelector(".cm-tooltip-autocomplete")!;
+    expect(tooltip.closest('[aria-hidden="true"]')).toBeNull();
+    expect(dialog.contains(tooltip)).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { problemLines, scriptProblems } from "./script";
+import { adjustScriptTestMessage, problemLines, scriptProblems } from "./script";
 
 describe("scriptProblems", () => {
   it("accepts valid scripts, including top-level return", () => {
@@ -26,5 +26,23 @@ describe("scriptProblems", () => {
     const problems = scriptProblems("if ($json.ok) {\n  return { ok: true };\n");
     expect(problems.length).toBeGreaterThan(0);
     expect(problemLines(problems).every((line) => /^Line \d+: /.test(line))).toBe(true);
+  });
+});
+
+describe("adjustScriptTestMessage", () => {
+  it("lowers the line the test wrapper adds while keeping the column", () => {
+    expect(adjustScriptTestMessage("ReferenceError: nope is not defined (line 2, column 7)")).toBe(
+      "ReferenceError: nope is not defined (line 1, column 7)",
+    );
+    expect(adjustScriptTestMessage("SyntaxError: Unexpected token (line 4)")).toBe(
+      "SyntaxError: Unexpected token (line 3)",
+    );
+  });
+
+  it("leaves messages without a position and line 1 alone", () => {
+    expect(adjustScriptTestMessage("Script exceeded the time limit")).toBe("Script exceeded the time limit");
+    expect(adjustScriptTestMessage("Error: inside the wrapper (line 1, column 1)")).toBe(
+      "Error: inside the wrapper (line 1, column 1)",
+    );
   });
 });

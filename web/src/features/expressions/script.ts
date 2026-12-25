@@ -51,3 +51,17 @@ export function scriptProblems(source: string): ScriptProblem[] {
 export function problemLines(problems: readonly ScriptProblem[]): string[] {
   return problems.map((problem) => `Line ${problem.line}: ${problem.message}`);
 }
+
+const POSITION_AT_END = /\(line (\d+)(, column \d+)?\)(\s*)$/;
+
+/**
+ * Maps the position the preview endpoint reports for the test wrapper back to
+ * script lines. The wrapper adds one line before the script, so engine messages
+ * point at one line past the script the editor shows.
+ */
+export function adjustScriptTestMessage(message: string): string {
+  const match = POSITION_AT_END.exec(message);
+  if (!match) return message;
+  const line = Math.max(1, Number(match[1]) - 1);
+  return `${message.slice(0, match.index)}(line ${line}${match[2] ?? ""})${match[3] ?? ""}`;
+}
