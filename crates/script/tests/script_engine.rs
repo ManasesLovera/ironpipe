@@ -170,6 +170,21 @@ async fn template_handles_strings_comments_regex_braces_and_nested_templates() {
         json!(8)
     );
 
+    // Keyword-named properties followed by division must not start a regex literal
+    let kw_scope = make_scope(vec![json!({ "in": 10, "delete": 6 })]);
+    assert_eq!(
+        eng.resolve(&json!("{{ $json.in / 2 }}"), &kw_scope)
+            .await
+            .unwrap(),
+        json!(5)
+    );
+    assert_eq!(
+        eng.resolve(&json!("{{ $json.delete / 2 }}"), &kw_scope)
+            .await
+            .unwrap(),
+        json!(3)
+    );
+
     // Nested object braces and adjacent `}}`
     assert_eq!(
         eng.resolve(&json!("{{ { a: { b: 1 } } }}"), &scope)
@@ -586,4 +601,89 @@ async fn concurrent_scripts_are_isolated() {
     assert_eq!(v2["id"], json!("two"));
     assert_eq!(v2["sawSecret"], json!(false));
     assert_eq!(v2["sawProto"], json!(false));
+}
+
+#[tokio::test]
+async fn uninterruptible_native_loop_times_out_and_pool_recovers() {
+    let eng = QuickJsEngine::with_config(QuickJsConfig {
+        workers: 1,
+        max_queued: 4,
+        max_stack_size: 512 * 1024,
+        max_log_bytes: 64 * 1024,
+    });
+    let scope = make_scope(vec![json!({})]);
+
+    // `Array.prototype.join` on an array-like object with length 2^53-1 is a C loop
+    // that does not poll QuickJS interrupts.
+    let start = std::time::Instant::now();
+    let err = eng
+        .resolve(
+            &json!("{{ Array.prototype.join.call({ length: 9007199254740991 }, 'x') }}"),
+            &scope,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ScriptErrorKind::Timeout);
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "timed out too slowly: {:?}",
+        start.elapsed()
+    );
+
+    // The pool must have replaced the retired worker so subsequent work succeeds immediately.
+    let start = std::time::Instant::now();
+    let ok = eng.run("return { ok: true };", &scope).await.unwrap();
+    assert_eq!(ok.value, json!({ "ok": true }));
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "follow-up run blocked on retired worker: {:?}",
+        start.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn oom_with_retained_memory_is_memory_while_throw_null_stays_runtime() {
+    let eng = engine();
+    let scope = make_scope(vec![json!({})]);
+
+    // Filling memory into a global retains the allocations across unwind so the
+    // runtime reports `Memory` even if QuickJS could not allocate `InternalError`.
+    let oom_err = eng
+        .run(
+            "globalThis.hold = []; while (true) globalThis.hold.push('x'.repeat(65536));",
+            &scope,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        oom_err.kind,
+        ScriptErrorKind::Memory,
+        "expected Memory, got {oom_err:?}"
+    );
+
+    let throw_null = eng.run("throw null;", &scope).await.unwrap_err();
+    assert_eq!(throw_null.kind, ScriptErrorKind::Runtime);
+}
+
+#[tokio::test]
+async fn lazy_items_allows_expression_when_total_items_exceed_memory_limit() {
+    let eng = engine();
+    // Create ~20 MB of items across 200 entries (> 16 MB expression memory limit).
+    let payload = "x".repeat(100 * 1024);
+    let mut items = Vec::with_capacity(200);
+    items.push(json!({ "id": "first" }));
+    for _ in 1..200 {
+        items.push(json!({ "pad": payload }));
+    }
+    let scope = make_scope(items);
+
+    let val = eng.resolve(&json!("{{ $json.id }}"), &scope).await.unwrap();
+    assert_eq!(val, json!("first"));
+
+    // Actually reading `$items` materializes it lazily and hits the memory limit.
+    let err = eng
+        .resolve(&json!("{{ $items.length }}"), &scope)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ScriptErrorKind::Memory);
 }

@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use ironpipe_core::{LogEntry, ScriptError, ScriptErrorKind};
-use rquickjs::{CaughtError, Ctx, Error as JsError};
+use rquickjs::{CaughtError, Ctx, Error as JsError, Runtime};
 
 /// Why the interrupt handler stopped execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +183,37 @@ pub(crate) fn map_caught_error<'js>(
         }
         CaughtError::Error(js_err) => map_js_error(js_err, logs),
     }
+}
+
+/// Reclassifies a non-object thrown value (such as `null`, which QuickJS leaves
+/// behind when it runs out of memory while constructing `InternalError`) as
+/// [`ScriptErrorKind::Memory`] when the runtime is at its malloc limit.
+///
+/// Must be called **outside** `ctx.with(...)` because `rt.memory_usage()` locks
+/// the runtime mutex.
+pub(crate) fn reclassify_oom(
+    mut err: ScriptError,
+    rt: &Runtime,
+    memory_limit: usize,
+) -> ScriptError {
+    if err.kind == ScriptErrorKind::Runtime
+        && memory_limit > 0
+        && matches!(
+            err.message.as_str(),
+            "Thrown value: null" | "Thrown value: Null" | "Thrown value: Undefined"
+        )
+    {
+        let usage = rt.memory_usage();
+        let limit_i64 = i64::try_from(memory_limit).unwrap_or(i64::MAX);
+        // QuickJS may fail an allocation slightly below the exact limit without
+        // adding the failed request to `malloc_size`, so allow a margin.
+        let margin_i64 = i64::try_from((memory_limit / 20).max(64 * 1024)).unwrap_or(64 * 1024);
+        if usage.malloc_size >= limit_i64.saturating_sub(margin_i64) {
+            err.kind = ScriptErrorKind::Memory;
+            err.message = format!("Memory limit of {memory_limit} bytes exceeded");
+        }
+    }
+    err
 }
 
 pub(crate) fn map_js_error(err: JsError, logs: Vec<LogEntry>) -> ScriptError {

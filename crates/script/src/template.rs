@@ -132,6 +132,8 @@ struct ExprLexer<'a> {
     stack: Vec<BraceKind>,
     /// Whether `/` at the current position begins a regex literal rather than division.
     regex_allowed: bool,
+    /// Whether the previous significant token was `.` (for member names like `$json.in`).
+    prev_was_dot: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +151,7 @@ impl<'a> ExprLexer<'a> {
             col,
             stack: Vec::new(),
             regex_allowed: true,
+            prev_was_dot: false,
         }
     }
 
@@ -184,9 +187,11 @@ impl<'a> ExprLexer<'a> {
                 b'\'' | b'"' => {
                     self.skip_string(b)?;
                     self.regex_allowed = false;
+                    self.prev_was_dot = false;
                 }
                 b'`' => {
                     self.bump();
+                    self.prev_was_dot = false;
                     self.scan_template_text()?;
                 }
                 b'/' => match self.peek_at(1) {
@@ -199,6 +204,7 @@ impl<'a> ExprLexer<'a> {
                     _ if self.regex_allowed => {
                         self.skip_regex()?;
                         self.regex_allowed = false;
+                        self.prev_was_dot = false;
                     }
                     _ => {
                         self.bump();
@@ -206,14 +212,22 @@ impl<'a> ExprLexer<'a> {
                             self.bump();
                         }
                         self.regex_allowed = true;
+                        self.prev_was_dot = false;
                     }
                 },
+                b'.' => {
+                    self.bump();
+                    self.regex_allowed = false;
+                    self.prev_was_dot = true;
+                }
                 b'{' => {
                     self.bump();
                     self.stack.push(BraceKind::Brace);
                     self.regex_allowed = true;
+                    self.prev_was_dot = false;
                 }
                 b'}' => {
+                    self.prev_was_dot = false;
                     if let Some(kind) = self.stack.pop() {
                         self.bump();
                         match kind {
@@ -240,6 +254,7 @@ impl<'a> ExprLexer<'a> {
                 | b'^' | b'<' | b'>' | b'*' | b'%' => {
                     self.bump();
                     self.regex_allowed = true;
+                    self.prev_was_dot = false;
                 }
                 b'+' | b'-' => {
                     self.bump();
@@ -250,23 +265,28 @@ impl<'a> ExprLexer<'a> {
                     } else {
                         self.regex_allowed = true;
                     }
+                    self.prev_was_dot = false;
                 }
                 b')' | b']' => {
                     self.bump();
                     self.regex_allowed = false;
+                    self.prev_was_dot = false;
                 }
                 b'0'..=b'9' => {
                     self.skip_number();
                     self.regex_allowed = false;
+                    self.prev_was_dot = false;
                 }
                 b if is_ident_start(b) => {
                     let start = self.pos;
                     self.skip_ident();
                     let word = &self.bytes[start..self.pos];
-                    self.regex_allowed = is_regex_preceding_keyword(word);
+                    self.regex_allowed = !self.prev_was_dot && is_regex_preceding_keyword(word);
+                    self.prev_was_dot = false;
                 }
                 _ => {
                     self.bump();
+                    self.prev_was_dot = false;
                 }
             }
         }

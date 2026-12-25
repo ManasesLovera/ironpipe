@@ -1,8 +1,9 @@
 //! Bounded worker-pool QuickJS script engine.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use ironpipe_core::limits::{EXPRESSION, SCRIPT, ScriptLimits};
@@ -15,7 +16,9 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::console::{LogBuffer, install_console};
 use crate::convert::{ConvertGuard, js_to_json, js_value_to_template_string};
-use crate::error::{SourceOffset, StopFlag, StopReason, map_caught_error, map_js_error};
+use crate::error::{
+    SourceOffset, StopFlag, StopReason, map_caught_error, map_js_error, reclassify_oom,
+};
 use crate::scope::bind_scope;
 use crate::template::{TemplatePart, as_single_expression, parse_template};
 
@@ -30,6 +33,12 @@ const WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// Maximum total bytes captured from `console.log` per evaluation (1 MiB).
 const MAX_LOG_BYTES: usize = 1024 * 1024;
+
+/// Grace period after a job's deadline before the pool retires an unresponsive worker.
+///
+/// QuickJS normally stops via its interrupt handler right after the deadline. This
+/// catches native C loops (such as `Array.prototype.join`) that do not poll interrupts.
+const POOL_TIMEOUT_GRACE: Duration = Duration::from_millis(200);
 
 /// Filename passed to QuickJS for scripts.
 const SCRIPT_FILENAME: &str = "script.js";
@@ -78,7 +87,92 @@ struct Job {
     kind: JobKind,
     scope: Scope,
     limits: ScriptLimits,
+    stop: Arc<StopFlag>,
+    log_buffer: LogBuffer,
+    retired: Arc<AtomicBool>,
+    started: oneshot::Sender<Instant>,
     reply: oneshot::Sender<JobOutcome>,
+}
+
+struct PoolState {
+    rx: Arc<tokio::sync::Mutex<mpsc::Receiver<Job>>>,
+    max_stack_size: usize,
+    max_retired: usize,
+    retired_threads: AtomicUsize,
+    next_worker_id: AtomicUsize,
+}
+
+struct RetiredWorkerGuard(Arc<PoolState>);
+
+impl Drop for RetiredWorkerGuard {
+    fn drop(&mut self) {
+        self.0.retired_threads.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl PoolState {
+    fn spawn_worker(self: &Arc<Self>) -> bool {
+        let idx = self.next_worker_id.fetch_add(1, Ordering::Relaxed);
+        let state = Arc::clone(self);
+        let spawn_result = thread::Builder::new()
+            .name(format!("ironpipe-qjs-{idx}"))
+            .stack_size(WORKER_STACK_SIZE)
+            .spawn(move || {
+                loop {
+                    let job = {
+                        let mut guard = state.rx.blocking_lock();
+                        guard.blocking_recv()
+                    };
+                    let Some(job) = job else {
+                        break;
+                    };
+                    if job.reply.is_closed() || job.scope.cancel.is_cancelled() {
+                        let err = ScriptError {
+                            kind: ScriptErrorKind::Cancelled,
+                            message: "Script was cancelled".to_owned(),
+                            line: None,
+                            column: None,
+                            logs: job.log_buffer.take(),
+                        };
+                        let outcome = match job.kind {
+                            JobKind::Resolve { .. } => JobOutcome::Resolve(Err(err)),
+                            JobKind::Run { .. } => JobOutcome::Run(Err(err)),
+                        };
+                        let _ = job.reply.send(outcome);
+                        continue;
+                    }
+                    let deadline = Instant::now() + job.limits.time;
+                    let _ = job.started.send(deadline);
+                    let outcome = execute_job(
+                        job.kind,
+                        &job.scope,
+                        job.limits,
+                        state.max_stack_size,
+                        deadline,
+                        &job.stop,
+                        &job.log_buffer,
+                    );
+                    let _ = job.reply.send(outcome);
+                    if job.retired.load(Ordering::Acquire) {
+                        // Caller already retired this worker and spawned a replacement.
+                        let _guard = RetiredWorkerGuard(Arc::clone(&state));
+                        break;
+                    }
+                }
+            });
+        if let Err(err) = spawn_result {
+            tracing::error!(worker = idx, error = %err, "failed to spawn QuickJS worker thread");
+            return false;
+        }
+        true
+    }
+
+    fn retire_and_replace(self: &Arc<Self>, job_retired: &AtomicBool) {
+        if !job_retired.swap(true, Ordering::AcqRel) {
+            self.retired_threads.fetch_add(1, Ordering::AcqRel);
+            self.spawn_worker();
+        }
+    }
 }
 
 /// Sandboxed QuickJS implementation of [`ScriptEngine`].
@@ -89,13 +183,19 @@ struct Job {
 #[derive(Clone)]
 pub struct QuickJsEngine {
     tx: mpsc::Sender<Job>,
+    pool: Arc<PoolState>,
     permits: Arc<Semaphore>,
+    max_log_bytes: usize,
 }
 
 impl std::fmt::Debug for QuickJsEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("QuickJsEngine")
             .field("available_slots", &self.permits.available_permits())
+            .field(
+                "retired_threads",
+                &self.pool.retired_threads.load(Ordering::Relaxed),
+            )
             .finish()
     }
 }
@@ -120,54 +220,26 @@ impl QuickJsEngine {
         let max_queued = config.max_queued.max(workers);
         let max_stack_size = config.max_stack_size;
         let max_log_bytes = config.max_log_bytes;
+        let max_retired = workers.saturating_mul(4).max(4);
 
         let (tx, rx) = mpsc::channel::<Job>(max_queued);
-        let shared_rx = Arc::new(tokio::sync::Mutex::new(rx));
+        let pool = Arc::new(PoolState {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            max_stack_size,
+            max_retired,
+            retired_threads: AtomicUsize::new(0),
+            next_worker_id: AtomicUsize::new(0),
+        });
 
-        for idx in 0..workers {
-            let rx_clone = Arc::clone(&shared_rx);
-            let spawn_result = thread::Builder::new()
-                .name(format!("ironpipe-qjs-{idx}"))
-                .stack_size(WORKER_STACK_SIZE)
-                .spawn(move || {
-                    loop {
-                        let job = {
-                            let mut guard = rx_clone.blocking_lock();
-                            guard.blocking_recv()
-                        };
-                        let Some(job) = job else {
-                            break;
-                        };
-                        if job.reply.is_closed() || job.scope.cancel.is_cancelled() {
-                            let err = ScriptError::new(
-                                ScriptErrorKind::Cancelled,
-                                "Script was cancelled",
-                            );
-                            let outcome = match job.kind {
-                                JobKind::Resolve { .. } => JobOutcome::Resolve(Err(err)),
-                                JobKind::Run { .. } => JobOutcome::Run(Err(err)),
-                            };
-                            let _ = job.reply.send(outcome);
-                            continue;
-                        }
-                        let outcome = execute_job(
-                            job.kind,
-                            &job.scope,
-                            job.limits,
-                            max_stack_size,
-                            max_log_bytes,
-                        );
-                        let _ = job.reply.send(outcome);
-                    }
-                });
-            if let Err(err) = spawn_result {
-                tracing::error!(worker = idx, error = %err, "failed to spawn QuickJS worker thread");
-            }
+        for _ in 0..workers {
+            pool.spawn_worker();
         }
 
         Self {
             tx,
+            pool,
             permits: Arc::new(Semaphore::new(max_queued)),
+            max_log_bytes,
         }
     }
 
@@ -184,6 +256,13 @@ impl QuickJsEngine {
             ));
         }
 
+        if self.pool.retired_threads.load(Ordering::Acquire) >= self.pool.max_retired {
+            return Err(ScriptError::new(
+                ScriptErrorKind::Runtime,
+                "Script worker pool is saturated by unresponsive workers",
+            ));
+        }
+
         let permit = tokio::select! {
             biased;
             () = scope.cancel.cancelled() => {
@@ -197,11 +276,27 @@ impl QuickJsEngine {
             }
         };
 
-        let (reply_tx, reply_rx) = oneshot::channel();
+        if self.pool.retired_threads.load(Ordering::Acquire) >= self.pool.max_retired {
+            return Err(ScriptError::new(
+                ScriptErrorKind::Runtime,
+                "Script worker pool is saturated by unresponsive workers",
+            ));
+        }
+
+        let stop = Arc::new(StopFlag::new());
+        let log_buffer = LogBuffer::new(self.max_log_bytes.min(limits.output_bytes));
+        let retired = Arc::new(AtomicBool::new(false));
+        let (started_tx, started_rx) = oneshot::channel();
+        let (reply_tx, mut reply_rx) = oneshot::channel();
+
         let job = Job {
             kind,
             scope: scope.clone(),
             limits,
+            stop: Arc::clone(&stop),
+            log_buffer: log_buffer.clone(),
+            retired: Arc::clone(&retired),
+            started: started_tx,
             reply: reply_tx,
         };
 
@@ -212,17 +307,75 @@ impl QuickJsEngine {
             ));
         }
 
-        let outcome = tokio::select! {
+        // Wait until a worker begins executing the job so queued time does not
+        // prematurely retire a healthy worker.
+        let exec_deadline = tokio::select! {
             biased;
             () = scope.cancel.cancelled() => {
+                stop.set(StopReason::Cancelled);
                 drop(permit);
-                return Err(ScriptError::new(
-                    ScriptErrorKind::Cancelled,
-                    "Script was cancelled",
-                ));
+                return Err(ScriptError {
+                    kind: ScriptErrorKind::Cancelled,
+                    message: "Script was cancelled".to_owned(),
+                    line: None,
+                    column: None,
+                    logs: log_buffer.take(),
+                });
             }
-            res = reply_rx => {
+            started = started_rx => {
+                match started {
+                    Ok(deadline) => deadline,
+                    Err(_) => {
+                        return reply_rx.await.map_err(|_| {
+                            ScriptError::new(
+                                ScriptErrorKind::Runtime,
+                                "Script worker exited unexpectedly",
+                            )
+                        });
+                    }
+                }
+            }
+        };
+
+        let hard_deadline = tokio::time::Instant::from_std(exec_deadline + POOL_TIMEOUT_GRACE);
+        let outcome = tokio::select! {
+            biased;
+            res = &mut reply_rx => {
                 res.map_err(|_| ScriptError::new(ScriptErrorKind::Runtime, "Script worker exited unexpectedly"))?
+            }
+            () = scope.cancel.cancelled() => {
+                stop.set(StopReason::Cancelled);
+                // Give the interrupt handler a brief grace window to exit cleanly.
+                match tokio::time::timeout(POOL_TIMEOUT_GRACE, &mut reply_rx).await {
+                    Ok(Ok(outcome)) => outcome,
+                    _ => {
+                        self.pool.retire_and_replace(&retired);
+                        drop(permit);
+                        return Err(ScriptError {
+                            kind: ScriptErrorKind::Cancelled,
+                            message: "Script was cancelled".to_owned(),
+                            line: None,
+                            column: None,
+                            logs: log_buffer.take(),
+                        });
+                    }
+                }
+            }
+            () = tokio::time::sleep_until(hard_deadline) => {
+                stop.set(StopReason::Timeout);
+                if let Ok(outcome) = reply_rx.try_recv() {
+                    outcome
+                } else {
+                    self.pool.retire_and_replace(&retired);
+                    drop(permit);
+                    return Err(ScriptError {
+                        kind: ScriptErrorKind::Timeout,
+                        message: "Script exceeded the time limit".to_owned(),
+                        line: None,
+                        column: None,
+                        logs: log_buffer.take(),
+                    });
+                }
             }
         };
         drop(permit);
@@ -289,12 +442,10 @@ fn execute_job(
     scope: &Scope,
     limits: ScriptLimits,
     max_stack_size: usize,
-    max_log_bytes: usize,
+    deadline: Instant,
+    stop: &Arc<StopFlag>,
+    log_buffer: &LogBuffer,
 ) -> JobOutcome {
-    let deadline = Instant::now() + limits.time;
-    let stop = Arc::new(StopFlag::new());
-    let log_buffer = LogBuffer::new(max_log_bytes.min(limits.output_bytes));
-
     match kind {
         JobKind::Resolve { template } => JobOutcome::Resolve(eval_template_job(
             &template,
@@ -302,8 +453,8 @@ fn execute_job(
             limits,
             max_stack_size,
             deadline,
-            &stop,
-            &log_buffer,
+            stop,
+            log_buffer,
         )),
         JobKind::Run { source } => JobOutcome::Run(eval_script_job(
             &source,
@@ -311,8 +462,8 @@ fn execute_job(
             limits,
             max_stack_size,
             deadline,
-            &stop,
-            &log_buffer,
+            stop,
+            log_buffer,
         )),
     }
 }
@@ -359,11 +510,36 @@ fn build_sandbox(
         .build(&rt)
         .map_err(|e| map_js_error(e, log_buffer.take()))?;
 
-    ctx.with(|c| {
-        install_console(&c, log_buffer).map_err(|e| map_js_error(e, log_buffer.take()))?;
-        bind_scope(&c, scope).map_err(|e| map_js_error(e, log_buffer.take()))?;
+    let setup_result = ctx.with(|c| {
+        install_console(&c, log_buffer).catch(&c).map_err(|err| {
+            map_caught_error(
+                &c,
+                err,
+                stop,
+                SourceOffset::SCRIPT,
+                SCRIPT_FILENAME,
+                log_buffer.take(),
+            )
+        })?;
+        bind_scope(&c, scope).catch(&c).map_err(|err| {
+            map_caught_error(
+                &c,
+                err,
+                stop,
+                SourceOffset::SCRIPT,
+                SCRIPT_FILENAME,
+                log_buffer.take(),
+            )
+        })?;
         Ok::<(), ScriptError>(())
-    })?;
+    });
+
+    if let Err(err) = setup_result {
+        let err = reclassify_oom(err, &rt, limits.memory_bytes);
+        drop(ctx);
+        drop(rt);
+        return Err(err);
+    }
 
     Ok((rt, ctx))
 }
@@ -426,6 +602,7 @@ fn eval_script_job(
         })
     });
 
+    let result = result.map_err(|err| reclassify_oom(err, &rt, limits.memory_bytes));
     drop(ctx);
     drop(rt);
     result
@@ -446,6 +623,7 @@ fn eval_template_job(
     let result =
         ctx.with(|c| walk_template(&c, template, scope, deadline, stop, log_buffer, &mut guard));
 
+    let result = result.map_err(|err| reclassify_oom(err, &rt, limits.memory_bytes));
     drop(ctx);
     drop(rt);
     result.map_err(|mut e| {

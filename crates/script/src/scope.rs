@@ -22,9 +22,22 @@ pub(crate) fn bind_scope<'js>(ctx: &Ctx<'js>, scope: &Scope) -> JsResult<()> {
     };
     define_global(&globals, "$json", json_val)?;
 
-    // $items (array of plain JSON objects, without a `json` wrapper)
-    let items_arr = items_to_js_array(ctx, &scope.items)?;
-    define_global(&globals, "$items", items_arr.into_value())?;
+    // $items (lazy array of plain JSON objects, without a `json` wrapper)
+    let items_arc = Arc::clone(&scope.items);
+    let items_getter = Accessor::from(move |call_ctx: Ctx<'js>| -> JsResult<JsValue<'js>> {
+        let arr = items_to_js_array(&call_ctx, &items_arc)?;
+        let arr_val = arr.into_value();
+        // Cache the materialized array as a plain own data property so subsequent
+        // reads do not re-convert the input list. Use `call_ctx.globals()` instead
+        // of capturing a handle to `globals` to avoid a GC reference cycle.
+        let _ = call_ctx.globals().prop(
+            "$items",
+            Property::from(arr_val.clone()).writable().configurable(),
+        );
+        Ok(arr_val)
+    })
+    .configurable();
+    globals.prop("$items", items_getter)?;
 
     // $index
     let index_val = i32::try_from(scope.index)
