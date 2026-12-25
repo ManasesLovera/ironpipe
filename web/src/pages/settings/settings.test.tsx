@@ -252,6 +252,48 @@ describe("General settings", () => {
     expect(screen.getByLabelText("Public URL")).toHaveValue("http://localhost:7878");
     expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
   });
+
+  it("picks up newer server values after a save instead of overwriting them", async () => {
+    const sent: Settings[] = [];
+    server.use(
+      http.put("/api/settings", async ({ request }) => {
+        const body = (await request.json()) as Settings;
+        sent.push(body);
+        data.settings = body;
+        return HttpResponse.json({ ...body, restart_required: [] });
+      }),
+    );
+    const { user } = openSettings();
+    const retention = await screen.findByLabelText("Run retention (days)");
+
+    await user.clear(retention);
+    await user.type(retention, "14");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ run_retention_days: 14 });
+    expect(retention).toHaveValue(14);
+
+    // Another session updates retention on the server; refetch on window focus
+    // once the cached entry is past staleTime.
+    data.settings = { ...data.settings, run_retention_days: 90 };
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 15_000);
+    try {
+      fireEvent(window, new Event("visibilitychange"));
+      await waitFor(() => expect(retention).toHaveValue(90));
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    const concurrency = screen.getByLabelText("Maximum concurrent runs");
+    await user.clear(concurrency);
+    await user.type(concurrency, "25");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({
+      run_retention_days: 90,
+      max_concurrent_runs: 25,
+    });
+  });
 });
 
 describe("Theme setting", () => {

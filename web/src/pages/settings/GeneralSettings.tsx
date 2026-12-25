@@ -127,19 +127,28 @@ export function GeneralSettings() {
 function GeneralForm({ settings }: { settings: Settings }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<FormValues | null>(null);
-  const [savedBaseline, setSavedBaseline] = useState<FormValues | null>(null);
+  const [savedBaseline, setSavedBaseline] = useState<{
+    from: Settings;
+    values: FormValues;
+  } | null>(null);
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [serverIssues, setServerIssues] = useState<Issue[]>([]);
   const [saveError, setSaveError] = useState<string>();
   const [restartRequired, setRestartRequired] = useState<(keyof Settings)[]>([]);
 
+  const settingsRef = useRef(settings);
+  useLayoutEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
   const fetchedBaseline = toForm(settings);
-  // Keep the just-saved baseline until useQuery re-renders with the updated cache entry.
-  const baseline =
-    savedBaseline && !sameForm(fetchedBaseline, savedBaseline)
-      ? savedBaseline
-      : fetchedBaseline;
+  // Keep the just-saved baseline only until useQuery delivers a new settings object.
+  const staleSaved =
+    savedBaseline !== null &&
+    settings === savedBaseline.from &&
+    !sameForm(fetchedBaseline, savedBaseline.values);
+  const baseline = staleSaved ? savedBaseline.values : fetchedBaseline;
   const values = draft ?? baseline;
   const dirty = draft !== null && !sameForm(draft, baseline);
 
@@ -240,7 +249,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
           public_url: updated.public_url,
           max_concurrent_runs: updated.max_concurrent_runs,
         };
-        setSavedBaseline(toForm(next));
+        setSavedBaseline({ from: settingsRef.current, values: toForm(next) });
         queryClient.setQueryData<Settings>(["settings"], next);
         void queryClient.invalidateQueries({ queryKey: ["settings"] });
         void queryClient.invalidateQueries({ queryKey: ["me"] });
