@@ -28,7 +28,7 @@ without waiting for the rest of the earlier wave.
 | --- | --- | --- | --- | --- | --- |
 | [01](tasks/01-scaffold.md) | Scaffold the repository | 1 | None | `feat/01-scaffold-the-repository` | done |
 | [02](tasks/02-core-contracts.md) | Core types, traits, and test kit | 2 | 01 | `feat/02-core-types-traits-and-test-kit` | done |
-| [10](tasks/10-web-foundation.md) | Web design system and app shell | 2 | 01 | `feat/10-web-foundation` | todo |
+| [10](tasks/10-web-foundation.md) | Web design system and app shell | 2 | 01 | `feat/10-web-design-system-and-app-shell` | done |
 | [03](tasks/03-script-engine.md) | QuickJS script engine | 3 | 02 | `feat/03-script-engine` | todo |
 | [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-store` | todo |
 | [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-engine` | todo |
