@@ -50,7 +50,7 @@ without waiting for the rest of the earlier wave.
 | [22](tasks/22-forms-chat.md) | Form and chat triggers | 6 | 09, 14, 15 | `feat/22-form-and-chat-triggers` | done |
 | [23](tasks/23-error-workflows.md) | Error workflows and Run workflow step | 6 | 11, 14 | `feat/23-error-workflows-finish` | done |
 | [25](tasks/25-telegram.md) | Telegram trigger and message step | 6 | 14, 16 | `feat/25-telegram-trigger-and-message-step` | done |
-| [26](tasks/26-expression-editor.md) | Expression and code editors | 6 | 15, 18 | `feat/26-expression-editor` | todo |
+| [26](tasks/26-expression-editor.md) | Expression and code editors | 6 | 15, 18 | `feat/26-expression-editor-finish` | done |
 | [27](tasks/27-editor-integration.md) | Complete the editor | 6 | 14, 15, 17, 18 | `feat/27-editor-integration` | todo |
 | [28](tasks/28-runs-ui.md) | Run history and debugging | 6 | 15, 17, 18 | `feat/28-runs-ui` | todo |
 | [29](tasks/29-settings-ui.md) | Credentials, variables, and settings screens | 6 | 10, 16 | `feat/29-credentials-variables-and-settings-sc` | done |
