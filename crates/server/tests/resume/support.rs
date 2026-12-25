@@ -108,6 +108,16 @@ impl TestApp {
         .await
     }
 
+    /// An in-memory app without background services and with a custom public URL.
+    pub async fn routes_only_with_public_url(public_url: &str) -> Self {
+        Self::build(
+            Backend::Memory(Arc::new(MemoryStore::new())),
+            false,
+            Some(public_url),
+        )
+        .await
+    }
+
     /// An in-memory app without background services, for testing pages alone.
     pub async fn routes_only() -> Self {
         Self::build(Backend::Memory(Arc::new(MemoryStore::new())), false, None).await

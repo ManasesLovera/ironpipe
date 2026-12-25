@@ -234,3 +234,18 @@ async fn resume_links_use_the_configured_public_url() {
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     assert!(page.text.contains("Public URL?"));
 }
+
+#[tokio::test]
+async fn resume_links_use_the_public_url_without_background_services() {
+    let app = TestApp::routes_only_with_public_url("https://embedded.example.test").await;
+    let cookie = app.setup().await;
+    let workflow = crate::support::approval_workflow("Embedded URL?", "", json!({}));
+    let id = app.create_workflow(&cookie, &workflow).await;
+    let run = app.run_draft(&cookie, &id, json!({ "order": 1 })).await;
+    app.wait_waiting(run).await;
+    let link = app.resume_link(&cookie, run).await;
+    assert!(
+        link.starts_with("https://embedded.example.test/resume/"),
+        "{link}"
+    );
+}

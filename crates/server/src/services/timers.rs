@@ -37,10 +37,6 @@ const RETRY_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Spawns the service's tasks. They must end when `shutdown` is cancelled.
 pub(crate) fn start(state: &AppState, tasks: &mut JoinSet<()>, shutdown: &CancellationToken) {
-    // Resume links must use the configured public address.
-    state
-        .engine()
-        .set_public_url(state.config().public_url.as_str());
     let state = state.clone();
     let shutdown = shutdown.clone();
     tasks.spawn(async move {
