@@ -365,15 +365,15 @@ impl WorkflowStore for MemoryStore {
         self.lock().unpublish(id, now)
     }
 
-    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<VersionSummary>, StoreError> {
-        let mut versions: Vec<VersionSummary> = self
+    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<WorkflowVersion>, StoreError> {
+        let mut versions: Vec<WorkflowVersion> = self
             .lock()
             .versions
             .values()
             .filter(|v| v.summary.workflow_id == id)
-            .map(|v| v.summary.clone())
+            .cloned()
             .collect();
-        versions.sort_by_key(|v| std::cmp::Reverse(v.number));
+        versions.sort_by_key(|v| std::cmp::Reverse(v.summary.number));
         Ok(versions)
     }
 

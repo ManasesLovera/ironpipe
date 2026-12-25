@@ -258,7 +258,7 @@ pub async fn publishing(store: impl Store) {
         .await
         .unwrap()
         .iter()
-        .map(|v| v.number)
+        .map(|v| v.summary.number)
         .collect();
     assert_eq!(numbers, [2, 1]);
     store.publish(publish(second, 1, Some("a"))).await.unwrap();

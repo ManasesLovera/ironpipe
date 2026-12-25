@@ -233,7 +233,7 @@ pub trait WorkflowStore: Send + Sync {
     async fn unpublish(&self, id: WorkflowId, now: DateTime<Utc>) -> Result<(), StoreError>;
 
     /// Versions of a workflow, highest number first.
-    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<VersionSummary>, StoreError>;
+    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<WorkflowVersion>, StoreError>;
 
     /// Reads a version.
     async fn get_version(&self, id: VersionId) -> Result<Option<WorkflowVersion>, StoreError>;

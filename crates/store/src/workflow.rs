@@ -496,9 +496,9 @@ impl WorkflowStore for SqliteStore {
         Ok(())
     }
 
-    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<VersionSummary>, StoreError> {
+    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<WorkflowVersion>, StoreError> {
         let rows = sqlx::query(
-            "SELECT id, workflow_id, number, name, description, created_at \
+            "SELECT id, workflow_id, number, name, description, definition, created_at \
              FROM workflow_versions WHERE workflow_id = ? ORDER BY number DESC",
         )
         .bind(id.to_string())
@@ -506,7 +506,7 @@ impl WorkflowStore for SqliteStore {
         .await
         .map_err(map_sqlx)?;
 
-        rows.iter().map(decode_version_summary).collect()
+        rows.iter().map(decode_version).collect()
     }
 
     async fn get_version(&self, id: VersionId) -> Result<Option<WorkflowVersion>, StoreError> {

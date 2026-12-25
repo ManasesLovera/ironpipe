@@ -53,7 +53,7 @@ export const api = {
     post<T.VersionSummary>(`${workflow(workflowId)}/publish`, { name, description }),
   unpublishWorkflow: (workflowId: string) => post(`${workflow(workflowId)}/unpublish`),
   versions: (workflowId: string, signal?: AbortSignal) =>
-    get<T.VersionSummary[]>(`${workflow(workflowId)}/versions`, signal),
+    get<T.Version[]>(`${workflow(workflowId)}/versions`, signal),
   restoreVersion: (workflowId: string, versionId: string) =>
     post<T.WorkflowDetail>(`${workflow(workflowId)}/versions/${id(versionId)}/restore`),
   runWorkflow: (workflowId: string, body: T.ManualRunRequest = {}) =>

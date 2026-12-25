@@ -52,9 +52,6 @@ function stepSummary({ node_id, seq, status, item_counts, duration_ms, error }: 
   return { node_id, seq, status, item_counts, duration_ms, error };
 }
 
-function versionSummary({ id, workflow_id, number, name, description, created_at }: T.Version): T.VersionSummary {
-  return { id, workflow_id, number, name, description, created_at };
-}
 
 function addWorkflow(draft: T.Workflow) {
   const workflow: T.WorkflowDetail = {
@@ -220,9 +217,7 @@ export const handlers = [
   ),
   route("get", "/api/workflows/:id/versions", ({ params }) =>
     withWorkflow(params.id, (w) =>
-      HttpResponse.json(
-        data.versions.filter((v) => v.workflow_id === w.id).map(versionSummary).reverse(),
-      ),
+      HttpResponse.json(data.versions.filter((v) => v.workflow_id === w.id).reverse()),
     ),
   ),
   route("post", "/api/workflows/:id/versions/:version/restore", ({ params }) =>

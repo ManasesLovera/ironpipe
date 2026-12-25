@@ -437,6 +437,9 @@ that change data with a cookie must have a matching `Origin`.
 | `POST /api/schedules/preview` | Next run times for a schedule |
 | `POST /api/import/curl` | Turn a cURL command into HTTP step parameters |
 
+`GET /api/workflows/{id}/versions` returns the full version records, including each version's
+`definition`.
+
 ### Public routes
 
 | Path | Purpose |
