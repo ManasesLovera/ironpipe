@@ -85,7 +85,7 @@ fn missing_editor() -> Response {
     (
         StatusCode::NOT_FOUND,
         [(CONTENT_TYPE, "text/plain; charset=utf-8")],
-        "The web editor has not been built. Run pnpm --filter web build and rebuild ironpipe.\n",
+        "The web editor has not been built. Run bun run --filter web build and rebuild ironpipe.\n",
     )
         .into_response()
 }
