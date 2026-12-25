@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ironpipe_core::store::{Store, StoreError};
+use ironpipe_core::store::{SettingKey, SettingsStoreExt, Store, StoreError};
 use ironpipe_core::{Clock, CredentialResolver, NodeRegistry, ScriptEngine, SystemClock};
 use ironpipe_engine::{Engine, EngineConfig, EngineDeps};
 use ironpipe_script::QuickJsEngine;
@@ -11,7 +11,7 @@ use ironpipe_store::SqliteStore;
 use zeroize::Zeroizing;
 
 use crate::auth::RateLimiter;
-use crate::config::{Config, ConfigError, TIMEZONE_SETTING};
+use crate::config::{Config, ConfigError, TIMEZONE_SETTING, parse_public_url};
 use crate::secrets::{self, SecretService, SecretsError};
 
 /// A failure while starting the server.
@@ -119,7 +119,7 @@ impl AppState {
     ///
     /// Returns an error if the configuration is invalid, a file cannot be created or
     /// opened, or the encryption key does not match the database.
-    pub async fn open_with(config: Config, options: OpenOptions) -> Result<Self, StartupError> {
+    pub async fn open_with(mut config: Config, options: OpenOptions) -> Result<Self, StartupError> {
         config.validate()?;
         let clock = options
             .clock
@@ -139,6 +139,27 @@ impl AppState {
                 Arc::new(opened)
             }
         };
+
+        // Settings saved through the configuration API take effect on restart.
+        if let Some(raw) = store
+            .get_typed(&SettingKey::<String>::new("public_url"))
+            .await?
+        {
+            config.public_url = parse_public_url(&raw, "public_url")?;
+        }
+        if let Some(value) = store
+            .get_typed(&SettingKey::<usize>::new("max_concurrent_runs"))
+            .await?
+        {
+            config.max_concurrent_runs = value;
+        }
+        if let Some(value) = store
+            .get_typed(&SettingKey::<u32>::new("run_retention_days"))
+            .await?
+        {
+            config.run_retention_days = value;
+        }
+        config.validate()?;
 
         let secrets = Arc::new(
             SecretService::open(Arc::clone(&store), &config.data_dir, options.env_key).await?,

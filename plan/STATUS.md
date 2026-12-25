@@ -44,7 +44,7 @@ without waiting for the rest of the earlier wave.
 | [13](tasks/13-server-base.md) | Server, authentication, and setup | 4 | 04, 05 | `feat/13-server-authentication-and-setup` | done |
 | [14](tasks/14-workflow-api.md) | Workflow and version API | 5 | 06, 13 | `feat/14-workflow-and-version-api` | done |
 | [15](tasks/15-runs-api.md) | Runs API and live events | 5 | 08, 13 | `feat/15-runs-api` | todo |
-| [16](tasks/16-config-api.md) | Credentials, variables, and settings API | 5 | 08, 09, 13 | `feat/16-config-api` | todo |
+| [16](tasks/16-config-api.md) | Credentials, variables, and settings API | 5 | 08, 09, 13 | `feat/16-credentials-variables-and-settings-ap` | done |
 | [20](tasks/20-webhook-trigger.md) | Webhook trigger and Respond step | 6 | 14, 15 | `feat/20-webhook-trigger` | todo |
 | [21](tasks/21-scheduler.md) | Schedule trigger | 6 | 14 | `feat/21-scheduler` | todo |
 | [22](tasks/22-forms-chat.md) | Form and chat triggers | 6 | 09, 14, 15 | `feat/22-forms-chat` | todo |

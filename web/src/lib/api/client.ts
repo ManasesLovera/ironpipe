@@ -79,7 +79,8 @@ export const api = {
     get<T.Credential>(credential(credentialId), signal),
   updateCredential: (credentialId: string, body: T.CredentialInput) =>
     put<T.Credential>(credential(credentialId), body),
-  deleteCredential: (credentialId: string) => del(credential(credentialId)),
+  deleteCredential: (credentialId: string, confirm = false) =>
+    del(`${credential(credentialId)}${confirm ? "?confirm=true" : ""}`),
   testCredential: (credentialId: string) =>
     post<T.CredentialTest>(`${credential(credentialId)}/test`),
   credentialModels: (credentialId: string, signal?: AbortSignal) =>
