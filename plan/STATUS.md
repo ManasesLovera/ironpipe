@@ -30,7 +30,7 @@ without waiting for the rest of the earlier wave.
 | [02](tasks/02-core-contracts.md) | Core types, traits, and test kit | 2 | 01 | `feat/02-core-types-traits-and-test-kit` | done |
 | [10](tasks/10-web-foundation.md) | Web design system and app shell | 2 | 01 | `feat/10-web-design-system-and-app-shell` | done |
 | [03](tasks/03-script-engine.md) | QuickJS script engine | 3 | 02 | `feat/03-quickjs-script-engine` | done |
-| [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-store` | todo |
+| [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-storage` | done |
 | [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-workflow-execution-engine` | done |
 | [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-logic-nodes` | todo |
 | [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-javascript-step` | done |
