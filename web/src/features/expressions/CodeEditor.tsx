@@ -21,7 +21,7 @@ import { api, type ExpressionPreviewRequest, type Json, type JsonObject, type Po
 import { cn } from "@/lib/utils";
 
 import { DATA_VARIABLES, filterSuggestions, suggestionsFor, wantsSuggestions, type Suggestion, type SuggestionSources } from "./completions";
-import { fieldExpression, fieldsOf, parseDraggedPath, planInsertion, type FieldInfo } from "./paths";
+import { fieldExpression, fieldsOf, parseDraggedPath, planInsertion, planScriptInsertion, type FieldInfo } from "./paths";
 import { problemLines, scriptProblems } from "./script";
 import { ExpressionSourcesContext } from "./sources";
 import { earlierSteps } from "./steps";
@@ -99,12 +99,19 @@ function useRouteWorkflowId(): string | undefined {
 }
 
 /** Inserts an expression path at the selection or at a drop position. */
-function insertAtCursor(view: EditorView, expression: string, position?: number) {
+function insertAtCursor(
+  view: EditorView,
+  expression: string,
+  language: ExpressionEditorProps["language"],
+  position?: number,
+) {
   const { state } = view;
   const from = position ?? state.selection.main.from;
   const to = position ?? state.selection.main.to;
   const doc = state.doc.toString();
-  const plan = planInsertion(from, to, expression, expressionAt(doc, from));
+  const plan = language === "javascript"
+    ? planScriptInsertion(from, to, expression, doc)
+    : planInsertion(from, to, expression, expressionAt(doc, from));
   view.dispatch({
     changes: { from: plan.from, to: plan.to, insert: plan.text },
     selection: { anchor: plan.from + plan.text.length },
@@ -290,7 +297,7 @@ function EditorSurface({
           } catch {
             // Layout is unavailable in tests; insert at the cursor instead.
           }
-          insertAtCursor(target, fieldExpression("$json", path), position);
+          insertAtCursor(target, fieldExpression("$json", path), language, position);
           return true;
         },
       }),
@@ -646,8 +653,8 @@ export default function CodeEditor(props: ExpressionEditorProps) {
   const insertExpression = useCallback((expression: string) => {
     const view = viewRef.current;
     if (!view) return;
-    insertAtCursor(view, expression);
-  }, []);
+    insertAtCursor(view, expression, language);
+  }, [language]);
 
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!hasPathDrag(event.dataTransfer)) return;
@@ -767,7 +774,7 @@ export default function CodeEditor(props: ExpressionEditorProps) {
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-xs text-muted-foreground">Press Esc or Tab to leave the editor.</span>
         <div className="flex flex-wrap items-center gap-1">
-          <DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange}>
+          <DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange} modal={false}>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="xs" title="Insert data">
                 <BracesIcon aria-hidden />

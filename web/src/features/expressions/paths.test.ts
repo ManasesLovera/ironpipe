@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { expressionAt } from "./template";
-import { fieldExpression, fieldsOf, formatPath, parseDraggedPath, pathToExpression, planInsertion } from "./paths";
+import { fieldExpression, fieldsOf, formatPath, parseDraggedPath, pathToExpression, planInsertion, planScriptInsertion } from "./paths";
 
 describe("formatPath", () => {
   it("uses dots for identifiers and quoted brackets otherwise", () => {
@@ -86,6 +86,34 @@ describe("planInsertion", () => {
       from: 3,
       to: 10,
       text: '$json["customer name"]',
+    });
+  });
+});
+
+describe("planScriptInsertion", () => {
+  it("inserts a bare path into a script without template braces", () => {
+    expect(planScriptInsertion(10, 10, "$json.name", "const x = ")).toEqual({
+      from: 10,
+      to: 10,
+      text: "$json.name",
+    });
+  });
+
+  it("replaces a partial path at the cursor", () => {
+    const doc = "const x = $json.cu";
+    expect(planScriptInsertion(doc.length, doc.length, '$json["customer name"]', doc)).toEqual({
+      from: 10,
+      to: doc.length,
+      text: '$json["customer name"]',
+    });
+  });
+
+  it("keeps braces out of scripts even when a string contains {{", () => {
+    const doc = 'const t = "{{"; const x = ';
+    expect(planScriptInsertion(doc.length, doc.length, "$json.name", doc)).toEqual({
+      from: doc.length,
+      to: doc.length,
+      text: "$json.name",
     });
   });
 });

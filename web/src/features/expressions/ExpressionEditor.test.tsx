@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
@@ -519,6 +520,53 @@ describe("script editor", () => {
     expect(await screen.findByText("Line 2: ReferenceError: nope is not defined", {}, WAIT)).toBeInTheDocument();
   });
 
+  it("inserts a bare path from the Insert data menu without template braces", async () => {
+    renderEditor({ language: "javascript", multiline: true, initial: "" });
+    const view = await getView();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Insert data" }));
+    const menu = await screen.findByRole("menu", {}, WAIT);
+    await user.click(within(menu).getByText("$json"));
+    await waitFor(() => expect(view.state.doc.toString()).toBe("$json"));
+  });
+
+  it("replaces a partial path in a script from the Insert data menu", async () => {
+    server.use(
+      http.get("/api/runs/:id/steps/:node/data", () =>
+        HttpResponse.json({
+          input: { main: [{ json: { "customer name": "Acme" } }] },
+          output: { main: [] },
+        }),
+      ),
+    );
+    renderEditor({ language: "javascript", multiline: true, initial: "" });
+    const view = await getView();
+    await replaceText(view, "const x = $json.cu");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Insert data" }));
+    const menu = await screen.findByRole("menu", {}, WAIT);
+    await user.click(await within(menu).findByText('$json["customer name"]', {}, WAIT));
+    await waitFor(() => expect(view.state.doc.toString()).toBe('const x = $json["customer name"]'));
+  });
+
+  it("inserts a bare field path dragged into a script", async () => {
+    renderEditor({ language: "javascript", multiline: true, initial: "" });
+    const view = await getView();
+    const transfer = {
+      types: [PATH_MIME],
+      getData: (type: string) => (type === PATH_MIME ? JSON.stringify(["items", 0, "customer name"]) : ""),
+      dropEffect: "none",
+    };
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: transfer });
+    Object.defineProperty(drop, "clientX", { value: 0 });
+    Object.defineProperty(drop, "clientY", { value: 0 });
+    await act(async () => {
+      view.contentDOM.dispatchEvent(drop);
+    });
+    await waitFor(() => expect(view.state.doc.toString()).toBe('$json.items[0]["customer name"]'));
+  });
+
   it("opens a full-size view, syncs edits, and closes with Escape", async () => {
     const { latest } = renderEditor({ language: "javascript", multiline: true, initial: "return { ok: true };" });
     await getView();
@@ -539,6 +587,52 @@ describe("script editor", () => {
     const inline = await getView();
     expect(inline.state.doc.toString()).toBe("return { ok: false };");
   });
+});
+
+describe("expression editor accessibility and keyboard", () => {
+  it("leaves the editor with Tab and moves to the next control", async () => {
+    const onBlur = vi.fn();
+    renderEditor({ initial: "{{ $json.message }}", onBlur });
+    const view = await getView();
+    await act(async () => {
+      view.focus();
+    });
+    const textbox = screen.getByRole("textbox", { name: "Condition" });
+    expect(textbox).toHaveFocus();
+    await userEvent.setup().tab();
+    expect(textbox).not.toHaveFocus();
+    expect(onBlur).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Insert data" })).toHaveFocus();
+  });
+
+  it("has no accessibility violations", async () => {
+    renderEditor({ initial: "{{ $json.message }}" });
+    await getView();
+    const results = await axe.run(document.body, {
+      rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  }, 30_000);
+
+  it("has no accessibility violations with the insert menu open", async () => {
+    renderEditor({ initial: "{{ $json.message }}" });
+    await getView();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Insert data" }));
+    await screen.findByRole("menu", {}, WAIT);
+    const results = await axe.run(document.body, {
+      rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  }, 30_000);
+
+  it("has no accessibility violations for a script with an error", async () => {
+    renderEditor({ language: "javascript", multiline: true, initial: "const a = 1;\nconst b = {;\nreturn a;" });
+    await getView();
+    const results = await axe.run(document.body, {
+      rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  }, 30_000);
 });
 
 describe("route integration", () => {

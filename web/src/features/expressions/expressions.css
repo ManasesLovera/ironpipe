@@ -100,7 +100,8 @@
 }
 
 /* Completion and lint tooltips are mounted on <body> so dialogs never clip them. */
-.cm-tooltip {
+/* Mounted on <body>, and with more specificity than CodeMirror's light base theme. */
+body .cm-tooltip.cm-tooltip {
   z-index: 100;
   background: var(--card);
   color: var(--foreground);
@@ -109,10 +110,9 @@
   box-shadow: var(--shadow-overlay);
   font-family: Inter, system-ui, sans-serif;
   font-size: var(--text-sm, 13px);
-  overflow: hidden;
 }
 
-.cm-tooltip.cm-tooltip-autocomplete > ul {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete > ul {
   min-width: 220px;
   max-width: min(360px, calc(100vw - 16px));
   max-height: 240px;
@@ -121,7 +121,7 @@
   font-size: var(--text-sm, 13px);
 }
 
-.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete > ul > li {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -130,25 +130,25 @@
   color: var(--foreground);
 }
 
-.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
   background: var(--hover);
   color: var(--foreground);
 }
 
-.cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon {
   display: none;
 }
 
-.cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
   font-family: inherit;
 }
 
-.cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText {
   text-decoration: none;
   font-weight: 600;
 }
 
-.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+body .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
   margin-left: auto;
   padding-left: 12px;
   color: var(--muted-foreground);
@@ -157,17 +157,17 @@
   font-style: normal;
 }
 
-.cm-tooltip.cm-tooltip-lint {
+body .cm-tooltip.cm-tooltip .cm-tooltip-lint {
   max-width: 280px;
   padding: 4px 6px;
   font-size: var(--text-xs, 12px);
 }
 
-.cm-tooltip.cm-tooltip-lint .cm-diagnostic {
+body .cm-tooltip.cm-tooltip .cm-diagnostic {
   padding: 4px 6px;
   border-left: 3px solid var(--status-failed);
 }
 
-.cm-tooltip.cm-tooltip-lint .cm-diagnostic-error {
+body .cm-tooltip.cm-tooltip .cm-diagnostic-error {
   border-left-color: var(--status-failed);
 }

@@ -142,3 +142,15 @@ export function planInsertion(
   const text = `{{ ${expression} }}`;
   return { from, to, text };
 }
+
+/**
+ * Where a path goes in a JavaScript script, where data names are used directly
+ * without `{{ }}`. A partially typed `$` path at the cursor is replaced.
+ */
+export function planScriptInsertion(from: number, to: number, expression: string, doc: string): Insertion {
+  const token = pathToken(doc, from);
+  if (token.text.startsWith("$")) {
+    return { from: token.start, to, text: expression };
+  }
+  return { from, to, text: expression };
+}
