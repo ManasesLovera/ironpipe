@@ -1,0 +1,18 @@
+# Rust
+/target/
+
+# Web
+node_modules/
+/web/dist/
+/web/coverage/
+/e2e/test-results/
+/e2e/playwright-report/
+*.tsbuildinfo
+
+# Local data and secrets
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+ironpipe.toml

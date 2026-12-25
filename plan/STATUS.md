@@ -26,7 +26,7 @@ without waiting for the rest of the earlier wave.
 
 | ID | Task | Wave | Depends on | Branch | Status |
 | --- | --- | --- | --- | --- | --- |
-| [01](tasks/01-scaffold.md) | Scaffold the repository | 1 | None | `chore/01-scaffold` | todo |
+| [01](tasks/01-scaffold.md) | Scaffold the repository | 1 | None | `feat/01-scaffold-the-repository` | done |
 | [02](tasks/02-core-contracts.md) | Core types, traits, and test kit | 2 | 01 | `feat/02-core-contracts` | todo |
 | [10](tasks/10-web-foundation.md) | Web design system and app shell | 2 | 01 | `feat/10-web-foundation` | todo |
 | [03](tasks/03-script-engine.md) | QuickJS script engine | 3 | 02 | `feat/03-script-engine` | todo |
@@ -63,10 +63,21 @@ without waiting for the rest of the earlier wave.
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `build/35-packaging` | todo |
 | [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
 
+## Decisions
+
+- Each task is a pull request on GitHub, squash merged by the orchestrator after review. This
+  replaces the local merges described in `plan/README.md`.
+- The harness names the branches, so they can differ from the ones planned here.
+- License: MIT OR Apache-2.0.
+- Dates and times stay on `chrono`, because `croner` builds on it.
+
 ## Contract changes
 
 None yet.
 
 ## Open problems
 
-None yet.
+- Task 32 owns a top-level `benches/`, but the workspace only includes `crates/*`. Decide where
+  benchmarks live before it starts.
+- `chrono` and `chrono-tz` have maintenance notices (RUSTSEC-2026-0543 and 0555). Task 31 reviews
+  them again.
