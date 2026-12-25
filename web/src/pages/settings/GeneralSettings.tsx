@@ -3,7 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -126,14 +126,29 @@ export function GeneralSettings() {
 
 function GeneralForm({ settings }: { settings: Settings }) {
   const queryClient = useQueryClient();
-  const baseline = toForm(settings);
   const [draft, setDraft] = useState<FormValues | null>(null);
+  const [savedBaseline, setSavedBaseline] = useState<{
+    from: Settings;
+    values: FormValues;
+  } | null>(null);
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [serverIssues, setServerIssues] = useState<Issue[]>([]);
   const [saveError, setSaveError] = useState<string>();
   const [restartRequired, setRestartRequired] = useState<(keyof Settings)[]>([]);
 
+  const settingsRef = useRef(settings);
+  useLayoutEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  const fetchedBaseline = toForm(settings);
+  // Keep the just-saved baseline only until useQuery delivers a new settings object.
+  const staleSaved =
+    savedBaseline !== null &&
+    settings === savedBaseline.from &&
+    !sameForm(fetchedBaseline, savedBaseline.values);
+  const baseline = staleSaved ? savedBaseline.values : fetchedBaseline;
   const values = draft ?? baseline;
   const dirty = draft !== null && !sameForm(draft, baseline);
 
@@ -149,7 +164,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
 
   // Kept in a ref so the blocker callback always reads the latest value.
   const dirtyRef = useRef(dirty);
-  useEffect(() => {
+  useLayoutEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
   const shouldBlock = useCallback(() => dirtyRef.current, []);
@@ -161,7 +176,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
   });
 
   // Also covers histories that do not wire the browser unload event.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -178,8 +193,11 @@ function GeneralForm({ settings }: { settings: Settings }) {
     setSaveError(undefined);
   }
 
-  function updateField(key: FieldKey, value: string) {
-    if (busy) return;
+  function updateField(key: FieldKey, value: string, target?: HTMLInputElement | HTMLSelectElement) {
+    if (busy) {
+      if (target) target.value = values[key];
+      return;
+    }
     setDraft({ ...(draft ?? baseline), [key]: value });
     clearErrors();
   }
@@ -225,12 +243,14 @@ function GeneralForm({ settings }: { settings: Settings }) {
     const sentForm = values;
     save.mutate(payload, {
       onSuccess: (updated) => {
-        queryClient.setQueryData<Settings>(["settings"], {
+        const next: Settings = {
           timezone: updated.timezone,
           run_retention_days: updated.run_retention_days,
           public_url: updated.public_url,
           max_concurrent_runs: updated.max_concurrent_runs,
-        });
+        };
+        setSavedBaseline({ from: settingsRef.current, values: toForm(next) });
+        queryClient.setQueryData<Settings>(["settings"], next);
         void queryClient.invalidateQueries({ queryKey: ["settings"] });
         void queryClient.invalidateQueries({ queryKey: ["me"] });
         // Keep any edit made while the request was in flight.
@@ -281,7 +301,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
             className={SELECT_CLASS}
             disabled={busy}
             value={values.timezone}
-            onChange={(event) => updateField("timezone", event.target.value)}
+            onChange={(event) => updateField("timezone", event.currentTarget.value, event.currentTarget)}
             onBlur={() => touch("timezone")}
           >
             {zones.map((zone) => (
@@ -308,7 +328,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
               step={1}
               disabled={busy}
               value={values.run_retention_days}
-              onChange={(event) => updateField("run_retention_days", event.target.value)}
+              onChange={(event) => updateField("run_retention_days", event.currentTarget.value, event.currentTarget)}
               onBlur={() => touch("run_retention_days")}
             />
           )}
@@ -328,7 +348,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
               step={1}
               disabled={busy}
               value={values.max_concurrent_runs}
-              onChange={(event) => updateField("max_concurrent_runs", event.target.value)}
+              onChange={(event) => updateField("max_concurrent_runs", event.currentTarget.value, event.currentTarget)}
               onBlur={() => touch("max_concurrent_runs")}
             />
           )}
@@ -348,7 +368,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
             autoComplete="off"
             disabled={busy}
             value={values.public_url}
-            onChange={(event) => updateField("public_url", event.target.value)}
+            onChange={(event) => updateField("public_url", event.currentTarget.value, event.currentTarget)}
             onBlur={() => touch("public_url")}
           />
         )}

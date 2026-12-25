@@ -15,7 +15,7 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import { XIcon } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -106,15 +106,20 @@ type Picking = { kind: "add"; options: AddOptions; returnTo: string | null } | {
  * Smooth drags depend on every React Flow handler being stable: with inline
  * ones, p95 was 50 to 67 ms.
  */
-export function WorkflowCanvas(props: WorkflowCanvasProps) {
-  return (
-    <ReactFlowProvider>
-      <Canvas {...props} />
-    </ReactFlowProvider>
-  );
-}
+export const WorkflowCanvas = forwardRef<CanvasHandle, Omit<WorkflowCanvasProps, "ref">>(
+  function WorkflowCanvas(props, ref) {
+    return (
+      <ReactFlowProvider>
+        <Canvas ref={ref} {...props} />
+      </ReactFlowProvider>
+    );
+  },
+);
 
-function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, onTestRun, ref }: WorkflowCanvasProps) {
+const Canvas = forwardRef<CanvasHandle, Omit<WorkflowCanvasProps, "ref">>(function Canvas(
+  { editor, readOnly = false, steps = NO_STEPS, onOpenInspector, onTestRun },
+  ref,
+) {
   const state = editor.use();
   const { workflow, selection } = state;
   const flow = useReactFlow<StepFlowNode>();
@@ -406,7 +411,7 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
   // Status changes are collected for a moment and announced together.
   const seen = useRef(new Map(steps.map((s) => [s.node_id, s.status])));
   const changed = useRef(new Map<string, StepStatus>());
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     for (const step of steps) {
       if (seen.current.get(step.node_id) !== step.status) changed.current.set(step.node_id, step.status);
@@ -415,7 +420,7 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
     if (changed.current.size === 0) return;
     // Not restarted by later changes, so a busy run is still announced.
     timer.current ??= setTimeout(() => {
-      timer.current = undefined;
+      timer.current = null;
       const text = describeChanges(changed.current, nameOf);
       changed.current = new Map();
       if (text) announce(text);
@@ -423,8 +428,8 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
   }, [announce, nameOf, steps]);
   useEffect(
     () => () => {
-      clearTimeout(timer.current);
-      timer.current = undefined;
+      clearTimeout(timer.current ?? undefined);
+      timer.current = null;
     },
     [],
   );
@@ -472,7 +477,7 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
   // again on each frame of a drag.
   const openNode = useCallback((_: unknown, node: StepFlowNode) => onOpenInspector?.(node.id), [onOpenInspector]);
   const nodeMenu = useCallback(
-    (event: React.MouseEvent, node: StepFlowNode) => {
+    (event: React.MouseEvent<Element>, node: StepFlowNode) => {
       event.preventDefault();
       actions.openMenu(node.id);
     },
@@ -573,7 +578,7 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
   ];
 
   return (
-    <CanvasContext value={context}>
+    <CanvasContext.Provider value={context}>
       <div
         ref={root}
         role="region"
@@ -587,7 +592,8 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
         onPointerUpCapture={() => (pointer.current = false)}
         onKeyDownCapture={() => (pointer.current = false)}
         onFocus={(event) => {
-          const id = event.target.classList.contains("react-flow__node") ? event.target.getAttribute("data-id") : null;
+          const el = event.target instanceof Element ? event.target : null;
+          const id = el?.classList.contains("react-flow__node") ? el.getAttribute("data-id") : null;
           if (!id || pointer.current) return;
           reveal(id);
           if (!marking.current && !editor.getState().selection.nodes.includes(id)) editor.select([id]);
@@ -748,6 +754,6 @@ function Canvas({ editor, readOnly = false, steps = NO_STEPS, onOpenInspector, o
           }}
         />
       </div>
-    </CanvasContext>
+    </CanvasContext.Provider>
   );
-}
+});

@@ -1,6 +1,6 @@
 import { Handle, Position, useViewportStore, type Node, type NodeProps } from "@xyflow/react";
 import { EllipsisIcon } from "lucide-react";
-import { createElement, memo, useContext, useRef } from "react";
+import { createElement, memo, useContext, useEffect, useRef } from "react";
 
 import { StatusLabel, type Status } from "@/components/ui/status-label";
 import { NODE_WIDTH, portLabel } from "@/features/editor-state";
@@ -37,7 +37,11 @@ const BORDERS: Partial<Record<Status, string>> = {
 const portTop = (index: number, count: number) => `${((index + 1) / (count + 1)) * 100}%`;
 
 function NameInput({ name, onEnd }: { name: string; onEnd: (name: string | null) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const done = useRef(false);
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
   const end = (value: string | null) => {
     if (done.current) return;
     done.current = true;
@@ -45,12 +49,13 @@ function NameInput({ name, onEnd }: { name: string; onEnd: (name: string | null)
   };
   return (
     <input
+      ref={inputRef}
       aria-label="Step name"
       autoFocus
       defaultValue={name}
       className="nodrag nopan h-6 w-full rounded-sm border border-input bg-card px-1 text-base font-semibold"
-      onFocus={(event) => event.target.select()}
-      onBlur={(event) => end(event.target.value)}
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={(event) => end(event.currentTarget.value)}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Enter") end(event.currentTarget.value);
@@ -106,7 +111,7 @@ export const StepNode = memo(function StepNode({ id, data, selected }: NodeProps
           ) : (
             <span
               className="line-clamp-2 font-semibold leading-tight break-words"
-              onDoubleClick={readOnly ? undefined : () => actions.rename(id)}
+              onDblClick={readOnly ? undefined : () => actions.rename(id)}
             >
               {data.name}
             </span>

@@ -11,7 +11,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
@@ -99,20 +99,22 @@ function installSources() {
 
 function mountEditor(path = "/workflows/wf_chat") {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  return render(
+  const rendered = render(
     <Providers>
       <RouterProvider router={router} />
     </Providers>,
   );
+  return { ...rendered, container: rendered.container as HTMLElement };
 }
 
 function openEditor(path = "/workflows/wf_chat") {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  const view = render(
+  const rendered = render(
     <Providers>
       <RouterProvider router={router} />
     </Providers>,
   );
+  const view = { ...rendered, container: rendered.container as HTMLElement };
   return { view, router, user: userEvent.setup() };
 }
 

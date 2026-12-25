@@ -1,7 +1,7 @@
 import "@/components/app/test-env";
 import "./test-env";
 
-import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { createRef } from "react";
@@ -66,13 +66,16 @@ describe("steps", () => {
   it("announce run changes together", async () => {
     const { view, editor } = open({ steps: [] });
     view.rerender(
-      <WorkflowCanvas
-        editor={editor}
-        steps={[
-          { node_id: "chat", status: "success", item_counts: { main: 2 } },
-          { node_id: "urgent", status: "running", item_counts: {} },
-        ]}
-      />,
+      <>
+        <WorkflowCanvas
+          editor={editor}
+          steps={[
+            { node_id: "chat", status: "success", item_counts: { main: 2 } },
+            { node_id: "urgent", status: "running", item_counts: {} },
+          ]}
+        />
+        <Toaster />
+      </>,
     );
     await waitFor(() => expect(announced()).toBe("Chat message: success. Is it urgent?: running."));
     expect(await screen.findByText("2 items")).toBeInTheDocument();
@@ -157,6 +160,23 @@ describe("keyboard", () => {
     // Undoing removes the focused step; focus goes back to the one before it.
     await user.keyboard("{Control>}z{/Control}");
     await waitFor(() => expect(document.activeElement).toHaveAttribute("data-id", "ticket"));
+  });
+
+  it("focuses the first menu item on Shift+F10 and the menu container on right-click", async () => {
+    const { user } = open();
+    focus("Is it urgent\\?");
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "Connect to…" })).toHaveFocus(),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    await user.pointer({ keys: "[MouseRight]", target: step("Is it urgent\\?") });
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu).toHaveFocus());
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Connect to…" })).toHaveFocus();
   });
 
   it("connects through the step menu, offering only valid targets", async () => {

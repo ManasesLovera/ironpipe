@@ -292,21 +292,18 @@ function RunDetailContent({
   streamLabel: string | null;
   streamTexts: Readonly<Record<string, string>>;
 }) {
-  const [editor] = useState(() => createEditorStore(run.definition, catalog));
+  const [editor] = useState(() => {
+    const store = createEditorStore(run.definition, catalog);
+    const target = defaultStepId(run);
+    if (target) store.select([target]);
+    return store;
+  });
   const { selection } = editor.use();
   const selectedId = selection.nodes.at(-1) ?? null;
   const canvasRef = useRef<CanvasHandle>(null);
-  const initialised = useRef(false);
 
   const failure = useMemo(() => failureOf(run), [run]);
   const canvasSteps = useMemo(() => toCanvasSteps(run.steps), [run.steps]);
-
-  useEffect(() => {
-    if (initialised.current) return;
-    initialised.current = true;
-    const target = defaultStepId(run);
-    if (target) editor.select([target]);
-  }, [editor, run]);
 
   const parentQuery = useQuery({
     queryKey: ["run", run.parent_run_id],

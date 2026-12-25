@@ -391,7 +391,7 @@ function ItemPicker({ value, count, onChange, label }: {
         value={value + 1}
         className="h-6 w-14 px-1.5 text-xs tabular-nums"
         onChange={(event) => {
-          const next = Number(event.target.value);
+          const next = Number(event.currentTarget.value);
           if (Number.isInteger(next) && next >= 1 && next <= count) onChange(next - 1);
         }}
       />
@@ -886,7 +886,7 @@ export default function CodeEditor(props: ExpressionEditorProps) {
             className="flex h-[calc(100dvh-16px)] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[calc(100dvh-32px)] sm:w-[calc(100vw-32px)] sm:max-w-none"
             onOpenAutoFocus={(event) => {
               event.preventDefault();
-              viewRef.current?.focus();
+              setTimeout(() => viewRef.current?.focus(), 0);
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();

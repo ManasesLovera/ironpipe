@@ -125,7 +125,7 @@ export function PasswordSettings() {
               type="password"
               autoComplete="current-password"
               value={values.current_password}
-              onChange={(event) => updateField("current_password", event.target.value)}
+              onChange={(event) => updateField("current_password", event.currentTarget.value)}
               onBlur={() => touch("current_password")}
             />
           )}
@@ -141,7 +141,7 @@ export function PasswordSettings() {
               type="password"
               autoComplete="new-password"
               value={values.new_password}
-              onChange={(event) => updateField("new_password", event.target.value)}
+              onChange={(event) => updateField("new_password", event.currentTarget.value)}
               onBlur={() => touch("new_password")}
             />
           )}
@@ -153,7 +153,7 @@ export function PasswordSettings() {
               type="password"
               autoComplete="new-password"
               value={values.confirm_password}
-              onChange={(event) => updateField("confirm_password", event.target.value)}
+              onChange={(event) => updateField("confirm_password", event.currentTarget.value)}
               onBlur={() => touch("confirm_password")}
             />
           )}

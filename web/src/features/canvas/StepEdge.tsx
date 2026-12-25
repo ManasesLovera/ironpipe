@@ -19,8 +19,8 @@ export type StepFlowEdge = Edge<StepEdgeData, "step">;
 export const StepEdge = memo(function StepEdge(props: EdgeProps<StepFlowEdge>) {
   const { readOnly, actions } = useContext(CanvasContext)!;
   const [hovered, setHovered] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current ?? undefined), []);
   const [path, x, y] = getBezierPath(props);
   const { edge, label, count, names } = props.data!;
   const taken = !!count;
@@ -30,7 +30,7 @@ export const StepEdge = memo(function StepEdge(props: EdgeProps<StepFlowEdge>) {
   // The buttons sit off the path, so leaving it waits for the pointer to arrive.
   const hover = {
     onMouseEnter: () => {
-      clearTimeout(timer.current);
+      clearTimeout(timer.current ?? undefined);
       setHovered(true);
     },
     onMouseLeave: () => {

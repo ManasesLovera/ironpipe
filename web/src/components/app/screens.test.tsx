@@ -1,7 +1,7 @@
 import "./test-env";
 
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
@@ -137,7 +137,9 @@ describe("shared handling", () => {
     );
     const banner = () => screen.queryByText("Connection lost. Trying to reconnect.");
 
-    await act(() => api.me().catch(() => {}));
+    await act(async () => {
+      await api.me().catch(() => {});
+    });
     expect(banner()).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry now" }));

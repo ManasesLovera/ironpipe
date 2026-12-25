@@ -54,7 +54,7 @@ export function CurlImport({ onImport }: { onImport: (params: JsonObject) => voi
         <form className="flex min-w-0 flex-col gap-4" onSubmit={submit}>
           <Field label="cURL command" error={run.error?.message}>
             {(control) => (
-              <Textarea {...control} required rows={6} className="max-h-60 font-mono text-sm break-all" spellCheck={false} value={command} onChange={(e) => setCommand(e.target.value)} />
+              <Textarea {...control} required rows={6} className="max-h-60 font-mono text-sm break-all" spellcheck={false} value={command} onChange={(e) => setCommand(e.currentTarget.value)} />
             )}
           </Field>
           <div className="flex justify-end">

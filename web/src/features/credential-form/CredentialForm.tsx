@@ -234,7 +234,7 @@ function CredentialFields({
               {...control}
               className={SELECT_CLASS}
               value={type ?? ""}
-              onChange={(event) => changeType(event.target.value as CredentialTypeName)}
+              onChange={(event) => changeType(event.currentTarget.value as CredentialTypeName)}
             >
               {options.map((option) => (
                 <option key={option.type} value={option.type}>
@@ -257,7 +257,7 @@ function CredentialFields({
             value={name}
             autoComplete="off"
             onChange={(event) => {
-              setName(event.target.value);
+              setName(event.currentTarget.value);
               clearServerErrors();
             }}
             onBlur={() => touch("name")}
@@ -296,7 +296,7 @@ function CredentialFields({
                         : undefined
                   }
                   onChange={(event) => {
-                    setData({ ...data, [field.key]: event.target.value });
+                    setData({ ...data, [field.key]: event.currentTarget.value });
                     clearServerErrors();
                   }}
                   onBlur={() => touch(field.key)}

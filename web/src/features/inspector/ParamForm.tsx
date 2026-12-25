@@ -56,7 +56,7 @@ function ParamInput({ field, path, value, onChange }: {
           field.expressions ? (
             editor(control, "expression", multiline)
           ) : (
-            <Control {...control} value={text} onChange={(e) => onChange(e.target.value)} onBlur={blur} />
+            <Control {...control} value={text} onChange={(e) => onChange(e.currentTarget.value)} onBlur={blur} />
           ),
         );
       }

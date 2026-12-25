@@ -28,7 +28,7 @@ Repetition is handled by per-item execution and by Run workflow in per-item mode
 | Secrets | `chacha20poly1305`, `argon2`, `sha2`, `rand` |
 | Errors and logs | `thiserror`, `tracing` |
 | CLI | `clap` |
-| Editor | React, TypeScript, Vite, Tailwind v4, shadcn/ui, `@xyflow/react`, TanStack Query and Router, CodeMirror |
+| Editor | Preact (`preact/compat`), TypeScript, Vite, Tailwind v4, shadcn/ui, `@xyflow/react`, TanStack Query and Router, CodeMirror; Bun for workspaces, lockfile, scripts, and tests |
 | Web tests | Vitest, Testing Library, Playwright |
 
 Use the latest stable versions at scaffold time and commit both lockfiles.
@@ -48,7 +48,7 @@ ironpipe/
     triggers/  schedule calculation and Telegram polling
     server/    HTTP API, auth, services, public pages, embedded editor
     cli/       the ironpipe binary
-  web/         React editor
+  web/         Preact editor
   examples/    example workflows
   e2e/         Playwright tests against the real binary
   docs/        user documentation

@@ -496,10 +496,10 @@ export function EditorWorkspace({
                 id={nameId}
                 value={nameValue}
                 aria-label="Workflow name"
-                spellCheck={false}
+                spellcheck={false}
                 className="h-8 border-transparent bg-transparent px-1.5 font-semibold hover:border-input focus-visible:border-input"
                 onChange={(event) => {
-                  const value = event.target.value;
+                  const value = event.currentTarget.value;
                   setNameDraft(value);
                   if (value.trim()) editor.updateWorkflow({ name: value }, "workflow-name");
                 }}

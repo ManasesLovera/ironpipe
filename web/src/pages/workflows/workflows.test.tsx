@@ -1,7 +1,7 @@
 import "@/components/app/test-env";
 
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
@@ -216,7 +216,7 @@ describe("WorkflowsPage search, sort, and row actions", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Publish" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Publish Daily sales report" });
-    await user.type(within(dialog).getByLabelText("Version name"), "Initial release");
+    await user.type(await within(dialog).findByLabelText("Version name"), "Initial release");
     await user.click(within(dialog).getByRole("button", { name: "Publish workflow" }));
 
     await waitFor(() => {

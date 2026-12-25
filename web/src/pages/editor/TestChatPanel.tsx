@@ -237,7 +237,7 @@ export function TestChatPanel({ chatTrigger, live, onSend, onClose }: TestChatPa
                 value={text}
                 placeholder="Write a message"
                 autoComplete="off"
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => setText(event.currentTarget.value)}
               />
             )}
           </Field>

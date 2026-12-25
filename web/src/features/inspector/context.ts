@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useId, useState, type ComponentType } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ComponentType } from "react";
 
 import type { CredentialFormProps, ExpressionEditorProps } from "./types";
 
@@ -17,7 +17,7 @@ export interface FormContextValue {
 export const FormContext = createContext<FormContextValue | null>(null);
 
 export function useForm() {
-  const value = use(FormContext);
+  const value = useContext(FormContext);
   if (!value) throw new Error("Inspector fields need a FormContext.");
   return value;
 }

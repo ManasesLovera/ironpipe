@@ -1,8 +1,12 @@
 {
   "name": "ironpipe-workspace",
   "private": true,
-  "packageManager": "pnpm@11.2.2",
+  "packageManager": "bun@1.3.14",
+  "workspaces": [
+    "web",
+    "e2e"
+  ],
   "engines": {
-    "node": ">=24.13"
+    "bun": ">=1.3.14"
   }
 }

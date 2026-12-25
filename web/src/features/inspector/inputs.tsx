@@ -41,7 +41,7 @@ export function NumberInput({ control, value, onChange, onError, onBlur }: Input
       {...control}
       inputMode="decimal"
       value={draft.text}
-      onChange={(e) => draft.onChange(e.target.value)}
+      onChange={(e) => draft.onChange(e.currentTarget.value)}
       onBlur={() => {
         draft.onBlur();
         onBlur?.();
@@ -84,7 +84,7 @@ export function DurationInput({ control, label, value, onChange, onError, onBlur
         {...control}
         inputMode="decimal"
         value={draft.text}
-        onChange={(e) => draft.onChange(e.target.value)}
+        onChange={(e) => draft.onChange(e.currentTarget.value)}
         onBlur={() => {
           draft.onBlur();
           onBlur?.();
@@ -129,9 +129,9 @@ export function JsonInput({ control, value, expressions, onChange, onError, onBl
     <Textarea
       {...control}
       className="max-h-80 font-mono text-sm"
-      spellCheck={false}
+      spellcheck={false}
       value={draft.text}
-      onChange={(e) => draft.onChange(e.target.value)}
+      onChange={(e) => draft.onChange(e.currentTarget.value)}
       onBlur={() => {
         draft.onBlur();
         onBlur?.();

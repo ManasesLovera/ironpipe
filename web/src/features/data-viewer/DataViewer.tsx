@@ -36,7 +36,7 @@ function Schema({ label, items, query, onPick }: { label: string; items: Item[];
             aria-posinset={i + 1}
             aria-setsize={rows.length}
             draggable
-            onDragStart={(e) => e.dataTransfer.setData(PATH_MIME, JSON.stringify(row.path))}
+            onDragStart={(e) => e.dataTransfer?.setData(PATH_MIME, JSON.stringify(row.path))}
             className="flex h-full items-center gap-2 pr-2 whitespace-nowrap"
             style={{ paddingLeft: 8 + row.depth * 16 }}
           >
@@ -207,7 +207,7 @@ export function DataViewer({ label, data, onPick }: {
             </Button>
           ))}
         </div>
-        <Input type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder="Search" className="min-w-24 flex-1" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder="Search" className="min-w-24 flex-1" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
         <Button variant="ghost" size="icon" aria-label={`Copy ${label.toLowerCase()}`} title="Copy as JSON" onClick={() => void copy()}>
           <CopyIcon aria-hidden />
         </Button>

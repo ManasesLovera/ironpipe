@@ -33,7 +33,7 @@ export function DefaultCredentialForm({ type, onCreated, onCancel }: CredentialF
   return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
       <Field label="Credential name">
-        {(control) => <Input {...control} required value={name} onChange={(e) => setName(e.target.value)} />}
+        {(control) => <Input {...control} required value={name} onChange={(e) => setName(e.currentTarget.value)} />}
       </Field>
       {definition.fields.map((field) => (
         <Field
@@ -49,7 +49,7 @@ export function DefaultCredentialForm({ type, onCreated, onCancel }: CredentialF
               autoComplete={field.secret ? "new-password" : "off"}
               required={field.required}
               value={data[field.key] ?? ""}
-              onChange={(e) => setData({ ...data, [field.key]: e.target.value })}
+              onChange={(e) => setData({ ...data, [field.key]: e.currentTarget.value })}
             />
           )}
         </Field>

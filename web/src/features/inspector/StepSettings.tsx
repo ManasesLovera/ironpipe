@@ -71,7 +71,7 @@ export function StepSettings({ node, onChange }: { node: WorkflowNode; onChange:
         )}
       </Field>
       <Field label="Attempts" hint="1 to 10. More than 1 retries errors that may pass." error={attempts.error}>
-        {(control) => <Input {...control} inputMode="numeric" value={attempts.text} onChange={(e) => attempts.onChange(e.target.value)} onBlur={attempts.onBlur} />}
+        {(control) => <Input {...control} inputMode="numeric" value={attempts.text} onChange={(e) => attempts.onChange(e.currentTarget.value)} onBlur={attempts.onBlur} />}
       </Field>
       {retry.max_attempts > 1 && (
         <>
@@ -98,11 +98,11 @@ export function StepSettings({ node, onChange }: { node: WorkflowNode; onChange:
       />
       <Field label="Mock data" hint="Items used instead of running this step in manual test runs." error={mock.error}>
         {(control) => (
-          <Textarea {...control} className="max-h-60 font-mono text-sm" spellCheck={false} value={mock.text} onChange={(e) => mock.onChange(e.target.value)} onBlur={mock.onBlur} />
+          <Textarea {...control} className="max-h-60 font-mono text-sm" spellcheck={false} value={mock.text} onChange={(e) => mock.onChange(e.currentTarget.value)} onBlur={mock.onBlur} />
         )}
       </Field>
       <Field label="Notes">
-        {(control) => <Textarea {...control} value={node.notes ?? ""} onChange={(e) => set({ notes: e.target.value })} />}
+        {(control) => <Textarea {...control} value={node.notes ?? ""} onChange={(e) => set({ notes: e.currentTarget.value })} />}
       </Field>
     </>
   );

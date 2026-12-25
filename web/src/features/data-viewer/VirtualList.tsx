@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef, type ReactNode } from "react";
+import { useRef, type HTMLAttributes, type ReactNode } from "react";
 
 export const ROW_HEIGHT = 28;
 
@@ -13,7 +13,7 @@ export function VirtualList({ count, row, header, width, ...props }: {
   header?: ReactNode;
   /** Width of the content; without it, the widest drawn row decides. */
   width?: number;
-  role: string;
+  role: HTMLAttributes<HTMLDivElement>["role"];
   "aria-label": string;
   "aria-rowcount"?: number;
 }) {
@@ -29,7 +29,7 @@ export function VirtualList({ count, row, header, width, ...props }: {
   });
   return (
     // The height limit keeps the list virtual when the parent has no height of its own.
-    <div ref={scroller} tabIndex={0} className="max-h-[75dvh] min-h-48 flex-1 basis-0 overflow-auto" {...props}>
+    <div ref={scroller} tabIndex={0} className="max-h-[75dvh] min-h-48 flex-1 basis-0 overflow-auto" role={props.role} aria-label={props["aria-label"]} aria-rowcount={props["aria-rowcount"]}>
       <div role="presentation" style={{ minWidth: width }} className={width ? undefined : "w-max min-w-full"}>
         {header}
         <div role="presentation" className="relative" style={{ height: virtualizer.getTotalSize() }}>

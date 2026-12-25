@@ -35,7 +35,7 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
             autoComplete="current-password"
             autoFocus
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => setPassword(event.currentTarget.value)}
           />
         )}
       </Field>

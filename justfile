@@ -6,7 +6,7 @@ default:
 
 # Install the web dependencies from the lockfile
 install:
-    pnpm install --frozen-lockfile
+    bun install --frozen-lockfile
 
 # Run the server and the editor's dev server
 dev: install
@@ -14,29 +14,29 @@ dev: install
     set -euo pipefail
     trap 'kill 0' EXIT
     cargo run -p ironpipe-cli -- serve &
-    pnpm --filter web dev
+    bun run --bun --filter web dev
 
 # Build the editor, then the binary that embeds it
 build: install
-    pnpm --filter web build
+    bun run --bun --filter web build
     cargo build --release --locked
 
-# Run the Rust and web tests
+# Run the Rust and web tests (Vitest/jsdom runs under Node 24)
 test: install
     cargo test --workspace --all-features --locked
-    pnpm --filter web test
+    bun run --filter web test
 
 # Check formatting, lints, and types
 lint: install
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-    pnpm --filter web lint
-    pnpm --filter web typecheck
+    bun run --bun --filter web lint
+    bun run --bun --filter web typecheck
 
 # Everything a change must pass
 check: lint test
-    pnpm --filter web build
+    bun run --bun --filter web build
 
 # Run the browser tests against the real binary
 e2e: build
-    pnpm --filter e2e test
+    bun run --bun --filter e2e test

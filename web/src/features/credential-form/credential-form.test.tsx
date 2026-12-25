@@ -1,7 +1,7 @@
 import "@/components/app/test-env";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
 import { setupServer } from "msw/node";
@@ -281,7 +281,7 @@ describe("Inspector integration", () => {
 
     await user.click(await screen.findByRole("button", { name: "New credential" }));
     const dialog = await screen.findByRole("dialog", { name: "New credential" });
-    await user.type(within(dialog).getByLabelText("Name"), "Hosted");
+    await user.type(await within(dialog).findByLabelText("Name"), "Hosted");
     await user.type(within(dialog).getByLabelText("Base URL"), "http://ai.test/v1");
     await user.click(within(dialog).getByRole("button", { name: "Create credential" }));
 
