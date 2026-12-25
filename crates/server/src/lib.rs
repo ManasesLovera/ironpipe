@@ -79,12 +79,20 @@ pub async fn run(
     let mut tasks = JoinSet::new();
     services::start(&state, &mut tasks, &shutdown);
 
-    let served = axum::serve(
+    let streams = state.shutdown_signal();
+    let stop_streams = {
+        let shutdown = shutdown.clone();
+        async move {
+            shutdown.cancelled().await;
+            streams.cancel();
+        }
+    };
+    let served_future = axum::serve(
         listener,
         app(state.clone()).into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-    .await;
+    .with_graceful_shutdown(shutdown.clone().cancelled_owned());
+    let (served, ()) = tokio::join!(served_future, stop_streams);
 
     state.engine().shutdown();
     // Services also stop when the server ends on its own.

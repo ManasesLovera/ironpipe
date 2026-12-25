@@ -8,6 +8,7 @@ use ironpipe_core::{Clock, CredentialResolver, NodeRegistry, ScriptEngine, Syste
 use ironpipe_engine::{Engine, EngineConfig, EngineDeps};
 use ironpipe_script::QuickJsEngine;
 use ironpipe_store::SqliteStore;
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use crate::auth::RateLimiter;
@@ -79,6 +80,7 @@ pub struct AppState {
     http: reqwest::Client,
     limiter: Arc<RateLimiter>,
     setup: Arc<SetupInfo>,
+    shutdown: CancellationToken,
 }
 
 impl std::fmt::Debug for AppState {
@@ -216,7 +218,14 @@ impl AppState {
             http,
             limiter: Arc::new(RateLimiter::new()),
             setup: Arc::new(setup),
+            shutdown: CancellationToken::new(),
         })
+    }
+
+    /// A token cancelled when the server starts shutting down, so long-lived
+    /// streams can end before graceful shutdown waits on them.
+    pub(crate) fn shutdown_signal(&self) -> CancellationToken {
+        self.shutdown.clone()
     }
 
     /// The configuration in use.
