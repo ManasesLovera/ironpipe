@@ -5,7 +5,8 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
-    "test": "playwright test --pass-with-no-tests"
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
