@@ -234,7 +234,8 @@ async fn get_updates_sends_offset_and_reads_result() {
 
 #[tokio::test]
 async fn errors_never_include_the_token_or_request_url() {
-    let cases: Vec<(u16, Value, fn(&TelegramError) -> bool)> = vec![
+    type ErrorCheck = fn(&TelegramError) -> bool;
+    let cases: Vec<(u16, Value, ErrorCheck)> = vec![
         (
             401,
             json!({ "ok": false, "error_code": 401, "description": "Unauthorized" }),
