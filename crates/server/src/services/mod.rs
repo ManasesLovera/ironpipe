@@ -1,7 +1,7 @@
 //! Background services started with the server.
 
 mod error_workflows;
-mod listen;
+pub(crate) mod listen;
 mod retention;
 mod scheduler;
 mod telegram;
