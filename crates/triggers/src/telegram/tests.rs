@@ -196,12 +196,15 @@ struct RecordingOffsets {
 
 #[async_trait]
 impl OffsetStore for RecordingOffsets {
-    async fn load(&self, _credential_id: &str) -> Result<Option<i64>, String> {
+    async fn load(&self, _credential_id: &str, _bot_id: &str) -> Result<Option<i64>, String> {
         Ok(*self.initial.lock().unwrap())
     }
 
-    async fn save(&self, _credential_id: &str, offset: i64) -> Result<(), String> {
-        self.events.lock().unwrap().push(format!("save:{offset}"));
+    async fn save(&self, _credential_id: &str, bot_id: &str, offset: i64) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("save:{bot_id}:{offset}"));
         self.saves.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -410,7 +413,7 @@ async fn poller_saves_offset_after_handler_and_dedupes_redelivery() {
         .unwrap();
     let events = events.lock().unwrap().clone();
     assert_eq!(events[0], "handle:10");
-    assert_eq!(events[1], "save:11");
+    assert_eq!(events[1], "save:123456:11");
     // The duplicate update with ID 10 never moves the saved position backwards.
     assert_eq!(offsets.saves.load(Ordering::SeqCst), 1, "{events:?}");
     let calls = server.received_requests().await.unwrap();
@@ -473,7 +476,7 @@ async fn poller_does_not_save_offset_when_handler_fails() {
         vec![
             "handle:20".to_owned(),
             "handle:20".to_owned(),
-            "save:21".to_owned()
+            "save:123456:21".to_owned()
         ]
     );
     let calls = server.received_requests().await.unwrap();

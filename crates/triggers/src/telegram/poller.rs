@@ -24,11 +24,14 @@ const DEFAULT_IDLE_GAP_MS: u64 = 100;
 /// Stores how far a bot credential has been processed.
 #[async_trait]
 pub trait OffsetStore: Send + Sync {
-    /// The first update ID to request next, if any.
-    async fn load(&self, credential_id: &str) -> Result<Option<i64>, String>;
+    /// The first update ID to request next for this bot credential, if any.
+    ///
+    /// `bot_id` is the numeric Telegram bot ID, so switching a credential to a
+    /// different bot never reuses another bot's position.
+    async fn load(&self, credential_id: &str, bot_id: &str) -> Result<Option<i64>, String>;
 
-    /// Saves the first update ID to request next.
-    async fn save(&self, credential_id: &str, offset: i64) -> Result<(), String>;
+    /// Saves the first update ID to request next for this bot credential.
+    async fn save(&self, credential_id: &str, bot_id: &str, offset: i64) -> Result<(), String>;
 }
 
 /// A temporary failure delivering an update.
@@ -166,7 +169,11 @@ impl Poller {
                                 if offset.is_some_and(|current| next <= current) {
                                     continue;
                                 }
-                                match self.offsets.save(&self.credential_id, next).await {
+                                match self
+                                    .offsets
+                                    .save(&self.credential_id, self.api.bot_id(), next)
+                                    .await
+                                {
                                     Ok(()) => offset = Some(next),
                                     Err(message) => {
                                         let safe = self.api.redact(&message);
@@ -223,7 +230,11 @@ impl Poller {
             if self.cancel.is_cancelled() {
                 return None;
             }
-            match self.offsets.load(&self.credential_id).await {
+            match self
+                .offsets
+                .load(&self.credential_id, self.api.bot_id())
+                .await
+            {
                 Ok(offset) => return Some(offset),
                 Err(message) => {
                     let safe = self.api.redact(&message);

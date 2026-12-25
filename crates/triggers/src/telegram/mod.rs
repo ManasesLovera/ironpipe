@@ -18,6 +18,6 @@ mod update;
 mod tests;
 
 pub use backoff::Backoff;
-pub use client::{BotApi, DEFAULT_API_BASE, TelegramError, default_api_base};
+pub use client::{BotApi, DEFAULT_API_BASE, TelegramError, bot_id_from_token, default_api_base};
 pub use poller::{HandlerError, OffsetStore, Poller, PollerConfig, UpdateHandler};
 pub use update::{IncomingMessage, ParsedCommand, TriggerFilters, parse_command};

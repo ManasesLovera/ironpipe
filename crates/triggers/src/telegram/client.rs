@@ -112,6 +112,7 @@ impl TelegramError {
 /// A Bot API client bound to one bot token.
 pub struct BotApi {
     base_url: Url,
+    bot_id: String,
     token: Secret,
     http: reqwest::Client,
 }
@@ -120,6 +121,7 @@ impl fmt::Debug for BotApi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BotApi")
             .field("base_url", &self.base_url.as_str())
+            .field("bot_id", &self.bot_id)
             .field("token", &self.token)
             .finish_non_exhaustive()
     }
@@ -139,12 +141,19 @@ impl BotApi {
         http: reqwest::Client,
     ) -> Result<Self, TelegramError> {
         let base_url = parse_base_url(base_url)?;
-        validate_token(&token)?;
+        let bot_id = validate_token(&token)?;
         Ok(Self {
             base_url,
+            bot_id,
             token,
             http,
         })
+    }
+
+    /// The numeric bot ID from the token. It is public and survives token rotation.
+    #[must_use]
+    pub fn bot_id(&self) -> &str {
+        &self.bot_id
     }
 
     /// Replaces any appearance of the token in `message` with `[redacted]`.
@@ -282,20 +291,34 @@ fn parse_base_url(raw: &str) -> Result<Url, TelegramError> {
     Ok(url)
 }
 
-fn validate_token(token: &Secret) -> Result<(), TelegramError> {
+/// The numeric bot ID from a bot token, when the token has Telegram's
+/// `<numeric bot ID>:<secret>` shape.
+#[must_use]
+pub fn bot_id_from_token(token: &Secret) -> Option<String> {
+    validate_token(token).ok()
+}
+
+fn validate_token(token: &Secret) -> Result<String, TelegramError> {
     let raw = token.expose();
     if raw.is_empty() {
         return Err(TelegramError::InvalidConfig("Enter the bot token.".into()));
     }
-    if raw
-        .chars()
-        .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_')))
-    {
+    let Some((bot_id, secret)) = raw.split_once(':') else {
         return Err(TelegramError::InvalidConfig(
-            "The bot token contains characters that cannot be sent.".into(),
+            "The bot token is not valid. Copy the whole token from BotFather.".into(),
+        ));
+    };
+    let numeric_id = !bot_id.is_empty() && bot_id.bytes().all(|byte| byte.is_ascii_digit());
+    let secret_ok = !secret.is_empty()
+        && secret
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    if !numeric_id || !secret_ok {
+        return Err(TelegramError::InvalidConfig(
+            "The bot token is not valid. Copy the whole token from BotFather.".into(),
         ));
     }
-    Ok(())
+    Ok(bot_id.to_owned())
 }
 
 fn redact_token(message: &str, token: &Secret) -> String {
