@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
+  CircleAlertIcon,
   CircleCheckIcon,
   FilePenLineIcon,
   PlusIcon,
@@ -67,6 +68,7 @@ export function WorkflowsPage() {
   const [createTab, setCreateTab] = useState<"blank" | "import" | "examples">("blank");
   const [publishTarget, setPublishTarget] = useState<WorkflowSummary | null>(null);
   const [historyTarget, setHistoryTarget] = useState<WorkflowSummary | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const trimmedSearch = search.trim();
   const query = useQuery({
@@ -117,7 +119,6 @@ export function WorkflowsPage() {
       {
         id: "name",
         header: "Workflow",
-        sortValue: (row) => row.name,
         cell: (row) => (
           <div className="min-w-0">
             <Link
@@ -133,7 +134,6 @@ export function WorkflowsPage() {
       {
         id: "status",
         header: "Status",
-        sortValue: (row) => (row.published_version_id ? 1 : 0),
         cell: (row) =>
           row.published_version_id ? (
             <Badge variant="outline" className="border-success/40 text-success">
@@ -150,7 +150,6 @@ export function WorkflowsPage() {
       {
         id: "last_run",
         header: "Last run",
-        sortValue: (row) => (row.last_run?.started_at ? Date.parse(row.last_run.started_at) : 0),
         cell: (row) =>
           row.last_run ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -171,7 +170,6 @@ export function WorkflowsPage() {
       {
         id: "updated",
         header: "Updated",
-        sortValue: (row) => Date.parse(row.updated_at),
         cell: (row) => (
           <span
             className="text-xs text-muted-foreground tabular-nums"
@@ -190,6 +188,8 @@ export function WorkflowsPage() {
               workflow={row}
               onPublish={(target) => setPublishTarget(target)}
               onOpenVersions={(target) => setHistoryTarget(target)}
+              onActionStart={() => setActionError(null)}
+              onActionError={(message) => setActionError(message)}
             />
           </div>
         ),
@@ -264,6 +264,26 @@ export function WorkflowsPage() {
           </Select>
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-failed"
+        >
+          <div className="flex items-center gap-2">
+            <CircleAlertIcon aria-hidden className="size-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Dismiss error"
+            onClick={() => setActionError(null)}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        </div>
+      )}
 
       {query.error ? (
         <div className="rounded-lg border bg-panel">

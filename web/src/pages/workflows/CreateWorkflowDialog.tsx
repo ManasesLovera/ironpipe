@@ -63,6 +63,13 @@ export function CreateWorkflowDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [tab, setTab] = useState<"blank" | "import" | "examples">(defaultTab);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setTab(defaultTab);
+    }
+  }
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string>();
   const [timezone, setTimezone] = useState(() => browserTimezone());
@@ -206,7 +213,7 @@ export function CreateWorkflowDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[540px]">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>New workflow</DialogTitle>
           <DialogDescription>

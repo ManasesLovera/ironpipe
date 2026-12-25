@@ -2,13 +2,14 @@ import "@/components/app/test-env";
 
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
 import { setupServer } from "msw/node";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Providers } from "@/components/app/Providers";
-import type { Workflow, WorkflowDetail } from "@/lib/api/types";
+import type { Version, Workflow, WorkflowDetail } from "@/lib/api/types";
 import { handlers } from "@/mocks/handlers";
 import { data, resetMocks } from "@/mocks/state";
 
@@ -18,7 +19,6 @@ import {
   PublishDialog,
   summarizeWorkflowDiff,
   VersionHistorySheet,
-  type VersionWithOptionalDefinition,
 } from "./index";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -136,7 +136,7 @@ describe("hasUnpublishedChanges", () => {
   });
 
   it("compares definitions when version definitions are present", () => {
-    const version: VersionWithOptionalDefinition = {
+    const version: Version = {
       id: "wf_1_v1",
       workflow_id: "wf_1",
       number: 1,
@@ -271,7 +271,7 @@ describe("VersionHistorySheet", () => {
     const user = userEvent.setup();
     const onRestored = vi.fn();
     const wf = makeDetail(workflowV2, "wf_1_v2");
-    const versions: VersionWithOptionalDefinition[] = [
+    const versions: Version[] = [
       {
         id: "wf_1_v2",
         workflow_id: "wf_1",
@@ -334,7 +334,7 @@ describe("VersionHistorySheet", () => {
     const user = userEvent.setup();
     const onRestored = vi.fn();
     const wf = makeDetail(workflowV1, "wf_1_v1");
-    const versions: VersionWithOptionalDefinition[] = [
+    const versions: Version[] = [
       {
         id: "wf_1_v1",
         workflow_id: "wf_1",
@@ -370,5 +370,51 @@ describe("VersionHistorySheet", () => {
     await user.click(await screen.findByRole("button", { name: "Restore to draft" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+  });
+
+  it("has no axe violations on the compare toggle", async () => {
+    const wf = makeDetail(workflowV2, "wf_1_v2");
+    const versions: Version[] = [
+      {
+        id: "wf_1_v2",
+        workflow_id: "wf_1",
+        number: 2,
+        name: "Urgent check",
+        description: "Added urgent condition.",
+        created_at: "2026-12-24T11:00:00.000Z",
+        definition: workflowV2,
+      },
+      {
+        id: "wf_1_v1",
+        workflow_id: "wf_1",
+        number: 1,
+        name: "First release",
+        description: "Initial chat workflow.",
+        created_at: "2026-12-24T09:00:00.000Z",
+        definition: workflowV1,
+      },
+    ];
+    server.use(http.get("/api/workflows/wf_1/versions", () => HttpResponse.json(versions)));
+
+    render(
+      <Providers>
+        <VersionHistorySheet
+          workflowId="wf_1"
+          workflowName="Support chatbot"
+          open
+          onOpenChange={() => {}}
+          workflow={wf}
+          unpublishedChanges
+        />
+      </Providers>,
+    );
+
+    await screen.findByText("Urgent check");
+    const sheet = await screen.findByRole("dialog", { name: "Version history" });
+    const result = await axe.run(
+      { include: [sheet] },
+      { rules: { "color-contrast": { enabled: false } } },
+    );
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ")}`)).toEqual([]);
   });
 });

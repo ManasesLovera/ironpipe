@@ -4,9 +4,9 @@ export {
   formatRelativeTime,
   hasUnpublishedChanges,
   summarizeWorkflowDiff,
+  versionDefinition,
   type ChangedStep,
   type DiffStep,
-  type VersionWithOptionalDefinition,
   type WorkflowDiff,
 } from "./diff";
 export { PublishDialog, type PublishDialogProps } from "./PublishDialog";

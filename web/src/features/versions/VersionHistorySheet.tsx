@@ -24,9 +24,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Loading } from "@/components/ui/spinner";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import type { WorkflowDetail } from "@/lib/api/types";
+import type { VersionSummary, WorkflowDetail } from "@/lib/api/types";
 
 import {
   formatDateTime,
@@ -34,7 +33,7 @@ import {
   formatRelativeTime,
   hasUnpublishedChanges,
   summarizeWorkflowDiff,
-  type VersionWithOptionalDefinition,
+  versionDefinition,
   type WorkflowDiff,
 } from "./diff";
 
@@ -125,7 +124,7 @@ export function VersionHistorySheet({
 }: VersionHistorySheetProps) {
   const queryClient = useQueryClient();
   const [compareMode, setCompareMode] = useState<CompareMode>("previous");
-  const [confirmVersion, setConfirmVersion] = useState<VersionWithOptionalDefinition | null>(null);
+  const [confirmVersion, setConfirmVersion] = useState<VersionSummary | null>(null);
 
   const workflowQuery = useQuery({
     queryKey: ["workflow", workflowId],
@@ -135,7 +134,7 @@ export function VersionHistorySheet({
 
   const versionsQuery = useQuery({
     queryKey: ["versions", workflowId],
-    queryFn: ({ signal }) => api.versions(workflowId, signal) as Promise<VersionWithOptionalDefinition[]>,
+    queryFn: ({ signal }) => api.versions(workflowId, signal),
     enabled: open,
   });
 
@@ -143,6 +142,7 @@ export function VersionHistorySheet({
   const versions = versionsQuery.data ?? [];
   const draftHasUnpublishedChanges =
     unpublishedProp ?? (workflow ? hasUnpublishedChanges(workflow, versions) : false);
+  const hasComparableVersions = versions.some((version) => versionDefinition(version) !== null);
 
   const restore = useMutation({
     mutationFn: (versionId: string) => api.restoreVersion(workflowId, versionId),
@@ -159,7 +159,7 @@ export function VersionHistorySheet({
     },
   });
 
-  function handleRestoreClick(version: VersionWithOptionalDefinition) {
+  function handleRestoreClick(version: VersionSummary) {
     if (draftHasUnpublishedChanges) {
       setConfirmVersion(version);
       return;
@@ -170,7 +170,7 @@ export function VersionHistorySheet({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="right" className="w-full gap-0 sm:max-w-lg">
+        <SheetContent side="right" className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
           <SheetHeader className="border-b px-6 py-4">
             <SheetTitle>Version history</SheetTitle>
             <SheetDescription>
@@ -188,18 +188,35 @@ export function VersionHistorySheet({
               </div>
             )}
 
-            {versions.length > 0 && (
+            {versions.length > 0 && hasComparableVersions && (
               <div className="flex flex-col gap-2 border-b px-6 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <span className="text-xs font-medium text-muted-foreground">Compare each version with</span>
-                <Tabs
-                  value={compareMode}
-                  onValueChange={(value) => setCompareMode(value as CompareMode)}
+                <div
+                  role="group"
+                  aria-label="Compare versions"
+                  className="inline-flex w-fit items-center rounded-md border bg-muted p-0.5"
                 >
-                  <TabsList aria-label="Compare versions">
-                    <TabsTrigger value="previous">Previous</TabsTrigger>
-                    <TabsTrigger value="draft">Current draft</TabsTrigger>
-                  </TabsList>
-                </Tabs>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={compareMode === "previous" ? "secondary" : "ghost"}
+                    aria-pressed={compareMode === "previous"}
+                    className={compareMode === "previous" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"}
+                    onClick={() => setCompareMode("previous")}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={compareMode === "draft" ? "secondary" : "ghost"}
+                    aria-pressed={compareMode === "draft"}
+                    className={compareMode === "draft" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"}
+                    onClick={() => setCompareMode("draft")}
+                  >
+                    Current draft
+                  </Button>
+                </div>
               </div>
             )}
 
@@ -219,14 +236,16 @@ export function VersionHistorySheet({
                   {versions.map((version, index) => {
                     const isPublished = workflow?.published_version_id === version.id;
                     const previous = versions[index + 1];
-                    const canComparePrevious = Boolean(version.definition);
-                    const canCompareDraft = Boolean(version.definition && workflow?.draft);
+                    const definition = versionDefinition(version);
+                    const previousDefinition = previous ? versionDefinition(previous) : null;
+                    const canComparePrevious = definition !== null;
+                    const canCompareDraft = definition !== null && Boolean(workflow?.draft);
 
                     const diff =
-                      compareMode === "draft" && canCompareDraft && workflow
-                        ? summarizeWorkflowDiff(version.definition, workflow.draft)
-                        : compareMode === "previous" && canComparePrevious && version.definition
-                          ? summarizeWorkflowDiff(previous?.definition ?? null, version.definition)
+                      compareMode === "draft" && canCompareDraft && workflow && definition
+                        ? summarizeWorkflowDiff(definition, workflow.draft)
+                        : compareMode === "previous" && canComparePrevious && definition
+                          ? summarizeWorkflowDiff(previousDefinition, definition)
                           : null;
 
                     return (
@@ -288,7 +307,7 @@ export function VersionHistorySheet({
                             </>
                           ) : (
                             <p className="text-xs text-muted-foreground">
-                              Step comparison is unavailable for this version summary.
+                              Step changes are not available for this version.
                             </p>
                           )}
                         </div>

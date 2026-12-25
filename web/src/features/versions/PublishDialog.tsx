@@ -176,7 +176,7 @@ export function PublishDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Publish {workflowName}</DialogTitle>
           <DialogDescription>

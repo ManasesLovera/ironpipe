@@ -29,6 +29,8 @@ export interface WorkflowRowActionsProps {
   workflow: WorkflowSummary;
   onPublish: (workflow: WorkflowSummary) => void;
   onOpenVersions: (workflow: WorkflowSummary) => void;
+  onActionStart?: () => void;
+  onActionError?: (message: string) => void;
 }
 
 function downloadJson(filename: string, data: unknown) {
@@ -56,6 +58,8 @@ export function WorkflowRowActions({
   workflow,
   onPublish,
   onOpenVersions,
+  onActionStart,
+  onActionError,
 }: WorkflowRowActionsProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -65,24 +69,40 @@ export function WorkflowRowActions({
   const isPublished = Boolean(workflow.published_version_id);
 
   const duplicate = useMutation({
-    mutationFn: () => api.duplicateWorkflow(workflow.id),
+    mutationFn: () => {
+      onActionStart?.();
+      return api.duplicateWorkflow(workflow.id);
+    },
     onSuccess: (copy) => {
       void queryClient.invalidateQueries({ queryKey: ["workflows"] });
       toast.success(`Duplicated as ${copy.draft.name}`);
     },
     onError: (cause) => {
-      toast.error(cause instanceof Error ? cause.message : "Could not duplicate workflow. Try again.");
+      const message = cause instanceof Error ? cause.message : "Could not duplicate workflow. Try again.";
+      if (onActionError) {
+        onActionError(message);
+      } else {
+        toast.error(message);
+      }
     },
   });
 
   const exportFile = useMutation({
-    mutationFn: () => api.exportWorkflow(workflow.id),
+    mutationFn: () => {
+      onActionStart?.();
+      return api.exportWorkflow(workflow.id);
+    },
     onSuccess: (exported) => {
       downloadJson(safeFilename(workflow.name), exported);
       toast.success(`Exported ${workflow.name}`);
     },
     onError: (cause) => {
-      toast.error(cause instanceof Error ? cause.message : "Could not export workflow. Try again.");
+      const message = cause instanceof Error ? cause.message : "Could not export workflow. Try again.";
+      if (onActionError) {
+        onActionError(message);
+      } else {
+        toast.error(message);
+      }
     },
   });
 

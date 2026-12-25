@@ -42,6 +42,14 @@ function openWorkflows() {
   return { router, user: userEvent.setup() };
 }
 
+function visibleWorkflowNames() {
+  const table = screen.getByRole("table", { name: "Workflows" });
+  return within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("cell")[0]?.textContent?.trim());
+}
+
 function makeWorkflow(index: number): WorkflowDetail {
   const id = `wf_bulk_${index}`;
   const ts = new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString();
@@ -162,6 +170,24 @@ describe("WorkflowsPage search, sort, and row actions", () => {
     expect(await screen.findByText("Daily sales report")).toBeInTheDocument();
   });
 
+  it("sorts workflows from the sort selector", async () => {
+    const { user } = openWorkflows();
+    await screen.findByText("Support chatbot");
+    expect(visibleWorkflowNames()).toEqual(["Support chatbot", "Daily sales report"]);
+
+    await user.click(screen.getByRole("combobox", { name: "Sort by" }));
+    await user.click(await screen.findByRole("option", { name: "Name (A–Z)" }));
+    await waitFor(() =>
+      expect(visibleWorkflowNames()).toEqual(["Daily sales report", "Support chatbot"]),
+    );
+
+    await user.click(await screen.findByRole("combobox", { name: "Sort by" }));
+    await user.click(await screen.findByRole("option", { name: "Recently updated" }));
+    await waitFor(() =>
+      expect(visibleWorkflowNames()).toEqual(["Support chatbot", "Daily sales report"]),
+    );
+  });
+
   it("duplicates and archives a workflow with confirmation", async () => {
     const { user } = openWorkflows();
     await screen.findByText("Support chatbot");
@@ -216,6 +242,48 @@ describe("WorkflowsPage search, sort, and row actions", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-export");
     clickSpy.mockRestore();
+  });
+
+  it("keeps duplicate errors visible inline until dismissed", async () => {
+    const wf = data.workflows.find((w) => w.draft.name === "Support chatbot")!;
+    server.use(
+      http.post(`/api/workflows/${wf.id}/duplicate`, () =>
+        HttpResponse.json(
+          { error: { code: "internal", message: "Could not duplicate workflow.", run_id: null, issues: [] } },
+          { status: 500 },
+        ),
+      ),
+    );
+
+    const { user } = openWorkflows();
+    await screen.findByText("Support chatbot");
+
+    await user.click(screen.getByRole("button", { name: "Actions for Support chatbot" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not duplicate workflow.");
+    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps export errors visible inline until dismissed", async () => {
+    const wf = data.workflows.find((w) => w.draft.name === "Support chatbot")!;
+    server.use(
+      http.get(`/api/workflows/${wf.id}/export`, () =>
+        HttpResponse.json(
+          { error: { code: "internal", message: "Could not export workflow.", run_id: null, issues: [] } },
+          { status: 500 },
+        ),
+      ),
+    );
+
+    const { user } = openWorkflows();
+    await screen.findByText("Support chatbot");
+
+    await user.click(screen.getByRole("button", { name: "Actions for Support chatbot" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Export JSON" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not export workflow.");
   });
 });
 
@@ -342,6 +410,44 @@ describe("CreateWorkflowDialog", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Open workflow" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/workflows/wf_imported_cred"));
+  });
+
+  it("resets to the requested tab when reopened", async () => {
+    const { user } = openWorkflows();
+    await screen.findByText("Support chatbot");
+
+    // Open, switch to Examples, and cancel.
+    await user.click(screen.getByRole("button", { name: "New workflow" }));
+    let dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    await user.click(within(dialog).getByRole("tab", { name: "Examples" }));
+    expect(within(dialog).getByRole("tab", { name: "Examples" })).toHaveAttribute("aria-selected", "true");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    // Reopen via header button — must open on Blank, not Examples.
+    await user.click(screen.getByRole("button", { name: "New workflow" }));
+    dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    expect(within(dialog).getByRole("tab", { name: "Blank" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the import tab from the command menu even after another tab was used", async () => {
+    const { user } = openWorkflows();
+    await screen.findByText("Support chatbot");
+
+    await user.click(screen.getByRole("button", { name: "New workflow" }));
+    let dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    await user.click(within(dialog).getByRole("tab", { name: "Examples" }));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Commands" }));
+    await user.click(await screen.findByRole("option", { name: "Import workflow JSON" }));
+
+    dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    expect(within(dialog).getByRole("tab", { name: "Import file" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });
 

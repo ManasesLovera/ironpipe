@@ -1,8 +1,24 @@
 import type { VersionSummary, Workflow, WorkflowDetail, WorkflowEdge, WorkflowNode } from "@/lib/api/types";
 
-/** A version summary that may optionally include its full workflow definition. */
-export interface VersionWithOptionalDefinition extends VersionSummary {
-  definition?: Workflow;
+function isWorkflow(value: unknown): value is Workflow {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    record.format === 1 &&
+    typeof record.name === "string" &&
+    Array.isArray(record.nodes) &&
+    Array.isArray(record.edges)
+  );
+}
+
+/**
+ * Reads the optional full definition a version response may include. Version
+ * summaries from the current HTTP contract omit it; when a response carries a
+ * valid `definition`, step comparisons are computed from it.
+ */
+export function versionDefinition(version: VersionSummary): Workflow | null {
+  const candidate: unknown = (version as VersionSummary & { definition?: unknown }).definition;
+  return isWorkflow(candidate) ? candidate : null;
 }
 
 export interface DiffStep {
@@ -169,15 +185,16 @@ export function formatDiffHeadline(diff: WorkflowDiff): string {
  */
 export function hasUnpublishedChanges(
   workflow: WorkflowDetail,
-  versions: VersionWithOptionalDefinition[],
+  versions: VersionSummary[],
 ): boolean {
   if (!workflow.published_version_id) {
     return workflow.draft.nodes.length > 0 || workflow.draft.edges.length > 0;
   }
   const published = versions.find((v) => v.id === workflow.published_version_id);
   if (!published) return true;
-  if (published.definition) {
-    return !summarizeWorkflowDiff(published.definition, workflow.draft).isEmpty;
+  const definition = versionDefinition(published);
+  if (definition) {
+    return !summarizeWorkflowDiff(definition, workflow.draft).isEmpty;
   }
   const updatedMs = Date.parse(workflow.updated_at);
   const publishedMs = Date.parse(published.created_at);
