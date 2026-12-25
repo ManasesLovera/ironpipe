@@ -28,6 +28,14 @@ async fn put_settings(app: &TestApp, cookie: &str, body: Value) -> TestResponse 
         .await
 }
 
+fn without_settings_info(mut value: Value) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        object.remove("data_dir");
+        object.remove("database_bytes");
+    }
+    value
+}
+
 #[tokio::test]
 async fn settings_start_from_the_config_and_round_trip() {
     let app = TestApp::new().await;
@@ -35,7 +43,11 @@ async fn settings_start_from_the_config_and_round_trip() {
 
     let defaults = get_settings(&app, &cookie).await;
     assert_eq!(defaults.status, StatusCode::OK, "{}", defaults.text);
-    assert_eq!(defaults.json, valid_settings());
+    assert!(defaults.json["data_dir"].is_string());
+    assert_eq!(
+        without_settings_info(defaults.json.clone()),
+        valid_settings()
+    );
 
     let saved = put_settings(
         &app,
@@ -350,5 +362,8 @@ async fn settings_requests_need_a_body_of_the_right_shape_and_auth() {
         .await;
     assert_eq!(no_origin.status, StatusCode::FORBIDDEN);
     assert_eq!(no_origin.error_code(), "origin_mismatch");
-    assert_eq!(get_settings(&app, &cookie).await.json, valid_settings());
+    assert_eq!(
+        without_settings_info(get_settings(&app, &cookie).await.json),
+        valid_settings()
+    );
 }
