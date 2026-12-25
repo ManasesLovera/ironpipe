@@ -5,43 +5,37 @@ import { cn } from "cn"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
-interface DropdownMenuContextValue {
-  setOpenedByKeyboard: (value: boolean) => void
-  consumeOpenedByKeyboard: () => boolean
+let lastInputWasKeyboard = false
+let inputListenersInstalled = false
+
+function ensureInputListeners() {
+  if (inputListenersInstalled || typeof document === "undefined") return
+  inputListenersInstalled = true
+  document.addEventListener(
+    "keydown",
+    () => {
+      lastInputWasKeyboard = true
+    },
+    true,
+  )
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      lastInputWasKeyboard = false
+    },
+    true,
+  )
 }
 
-const DropdownMenuContext = React.createContext<DropdownMenuContextValue | null>(null)
+ensureInputListeners()
 
 function DropdownMenu({
-  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  const openedByKeyboardRef = React.useRef(false)
-  const value = React.useMemo<DropdownMenuContextValue>(
-    () => ({
-      setOpenedByKeyboard: (opened) => {
-        openedByKeyboardRef.current = opened
-      },
-      consumeOpenedByKeyboard: () => {
-        const opened = openedByKeyboardRef.current
-        openedByKeyboardRef.current = false
-        return opened
-      },
-    }),
-    [],
-  )
-  return (
-    <DropdownMenuContext.Provider value={value}>
-      <DropdownMenuPrimitive.Root
-        data-slot="dropdown-menu"
-        onOpenChange={(open) => {
-          if (!open) openedByKeyboardRef.current = false
-          onOpenChange?.(open)
-        }}
-        {...props}
-      />
-    </DropdownMenuContext.Provider>
-  )
+  React.useEffect(() => {
+    ensureInputListeners()
+  }, [])
+  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
 }
 
 function DropdownMenuPortal({
@@ -55,28 +49,11 @@ function DropdownMenuPortal({
 const DropdownMenuTrigger = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
->(function DropdownMenuTrigger({ onPointerDown, onKeyDown, ...props }, ref) {
-  const ctx = React.useContext(DropdownMenuContext)
+>(function DropdownMenuTrigger({ ...props }, ref) {
   return (
     <DropdownMenuPrimitive.Trigger
       ref={ref}
       data-slot="dropdown-menu-trigger"
-      onPointerDown={(event) => {
-        ctx?.setOpenedByKeyboard(false)
-        onPointerDown?.(event)
-      }}
-      onKeyDown={(event) => {
-        onKeyDown?.(event)
-        if (
-          ctx &&
-          !event.defaultPrevented &&
-          (event.key === "Enter" ||
-            event.key === " " ||
-            event.key === "ArrowDown")
-        ) {
-          ctx.setOpenedByKeyboard(true)
-        }
-      }}
       {...props}
     />
   )
@@ -91,14 +68,13 @@ const DropdownMenuContent = React.forwardRef<
   { className, align = "start", sideOffset = 4, onOpenAutoFocus, ...props },
   ref,
 ) {
-  const ctx = React.useContext(DropdownMenuContext)
   // Radix's MenuContentImpl forwards onOpenAutoFocus to FocusScope at runtime,
   // even though DropdownMenuContentProps omits it from the type.
   const openAutoFocusProps = {
     onOpenAutoFocus: (event: Event) => {
       onOpenAutoFocus?.(event)
       if (event.defaultPrevented) return
-      if (!ctx?.consumeOpenedByKeyboard()) return
+      if (!lastInputWasKeyboard) return
       // Under Preact compat, Radix leaves focus on the menu container on
       // keyboard open instead of focusing the first enabled item.
       const content = event.currentTarget as HTMLElement | null

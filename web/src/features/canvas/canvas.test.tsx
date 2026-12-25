@@ -162,6 +162,23 @@ describe("keyboard", () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute("data-id", "ticket"));
   });
 
+  it("focuses the first menu item on Shift+F10 and the menu container on right-click", async () => {
+    const { user } = open();
+    focus("Is it urgent\\?");
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "Connect to…" })).toHaveFocus(),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    await user.pointer({ keys: "[MouseRight]", target: step("Is it urgent\\?") });
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu).toHaveFocus());
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Connect to…" })).toHaveFocus();
+  });
+
   it("connects through the step menu, offering only valid targets", async () => {
     const { editor, user } = open();
     act(() => editor.removeEdge({ from: "urgent", output: "true", to: "ticket", input: "main" }));

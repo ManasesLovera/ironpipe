@@ -542,8 +542,9 @@ describe("script editor", () => {
   it("shows a script test error below the field with the editor's line number", async () => {
     // The engine reports the position inside the IIFE wrapper, one line below the script.
     collectPreview(() => previewError("ReferenceError: nope is not defined (line 2, column 7)"));
-    renderEditor({ language: "javascript", multiline: true, initial: "const x = nope;\nreturn x;" });
+    const { client } = renderEditor({ language: "javascript", multiline: true, initial: "const x = nope;\nreturn x;" });
     await getView();
+    await waitFor(() => expect(client.getQueryData(["expression-run", "wf_chat", "urgent", "latest"])).toBeTruthy(), WAIT);
     await userEvent.setup().click(screen.getByRole("button", { name: "Test script" }));
     expect(
       await screen.findByText("ReferenceError: nope is not defined (line 1, column 7)", {}, WAIT),
@@ -552,12 +553,13 @@ describe("script editor", () => {
 
   it("reports a script test error on a later line at the same line as the editor", async () => {
     collectPreview(() => previewError("TypeError: missing is not a function (line 4, column 3)"));
-    renderEditor({
+    const { client } = renderEditor({
       language: "javascript",
       multiline: true,
       initial: "const a = 1;\nconst b = 2;\nconst c = 3;\nreturn missing();",
     });
     await getView();
+    await waitFor(() => expect(client.getQueryData(["expression-run", "wf_chat", "urgent", "latest"])).toBeTruthy(), WAIT);
     await userEvent.setup().click(screen.getByRole("button", { name: "Test script" }));
     expect(
       await screen.findByText("TypeError: missing is not a function (line 3, column 3)", {}, WAIT),
