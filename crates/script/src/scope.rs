@@ -91,7 +91,6 @@ fn build_lazy_steps<'js>(
     for (step_id, step_data) in steps.iter() {
         let items = Arc::clone(&step_data.items);
         let id_clone = step_id.clone();
-        let steps_ref = steps_obj.clone();
         let getter = Accessor::from(move |call_ctx: Ctx<'js>| -> JsResult<JsValue<'js>> {
             let entry = Object::new(call_ctx.clone())?;
             let js_items = items_to_js_array(&call_ctx, &items)?;
@@ -103,13 +102,17 @@ fn build_lazy_steps<'js>(
             define_data(&entry, "items", js_items.into_value())?;
             let entry_val = entry.into_value();
             // Cache the materialized step object as a plain own data property so
-            // subsequent reads do not re-convert large step outputs.
-            let _ = steps_ref.prop(
-                id_clone.as_str(),
-                Property::from(entry_val.clone())
-                    .enumerable()
-                    .configurable(),
-            );
+            // subsequent reads do not re-convert large step outputs. Look the object
+            // up through the context instead of capturing a handle, which would
+            // form a reference cycle that QuickJS cannot free with the context.
+            if let Ok(steps_ref) = call_ctx.globals().get::<_, Object>("$steps") {
+                let _ = steps_ref.prop(
+                    id_clone.as_str(),
+                    Property::from(entry_val.clone())
+                        .enumerable()
+                        .configurable(),
+                );
+            }
             Ok(entry_val)
         })
         .enumerable()
