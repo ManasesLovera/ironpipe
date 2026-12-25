@@ -282,6 +282,138 @@ describe("CredentialsPage", () => {
   });
 });
 
+describe("Credential delete confirmation freshness", () => {
+  it("refreshes usage when the delete dialog opens and sends confirm=true", async () => {
+    const local = data.credentials[0]!;
+    local.used_by = [];
+    server.use(
+      http.get("/api/credentials/:id", ({ params }) => {
+        const found = data.credentials.find((credential) => credential.id === params.id);
+        return found
+          ? HttpResponse.json({
+              ...found,
+              used_by: [{ id: "wf_report", name: "Daily sales report" }],
+            })
+          : HttpResponse.json(
+              { error: { code: "not_found", message: "Missing.", run_id: null, issues: [] } },
+              { status: 404 },
+            );
+      }),
+    );
+    let deletedUrl: string | undefined;
+    server.use(
+      http.delete("/api/credentials/:id", ({ request, params }) => {
+        deletedUrl = request.url;
+        data.credentials = data.credentials.filter((credential) => credential.id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = openCredentials();
+    await screen.findByText("Local Ollama");
+
+    await user.click(screen.getByRole("button", { name: "Delete Local Ollama" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Local Ollama?" });
+    expect(await within(dialog).findByText(/Daily sales report/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Delete credential" }));
+    await waitFor(() => expect(screen.queryByText("Local Ollama")).not.toBeInTheDocument());
+    expect(deletedUrl).toContain("confirm=true");
+  });
+
+  it("refreshes the named workflows after a credential_in_use conflict so the next click confirms", async () => {
+    const local = data.credentials[0]!;
+    local.used_by = [];
+    let freshUsage = false;
+    let getCalls = 0;
+    let deletedUrl: string | undefined;
+    server.use(
+      http.get("/api/credentials/:id", ({ params }) => {
+        getCalls += 1;
+        const found = data.credentials.find((credential) => credential.id === params.id);
+        if (!found) {
+          return HttpResponse.json(
+            { error: { code: "not_found", message: "Missing.", run_id: null, issues: [] } },
+            { status: 404 },
+          );
+        }
+        return HttpResponse.json({
+          ...found,
+          used_by: freshUsage ? [{ id: "wf_report", name: "Daily sales report" }] : [],
+        });
+      }),
+      http.delete("/api/credentials/:id", ({ request, params }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("confirm") !== "true") {
+          freshUsage = true;
+          return HttpResponse.json(
+            {
+              error: {
+                code: "credential_in_use",
+                message:
+                  "This credential is used by Daily sales report. Confirm the deletion to delete it anyway.",
+                run_id: null,
+                issues: [],
+              },
+            },
+            { status: 409 },
+          );
+        }
+        deletedUrl = request.url;
+        data.credentials = data.credentials.filter((credential) => credential.id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = openCredentials();
+    await screen.findByText("Local Ollama");
+
+    await user.click(screen.getByRole("button", { name: "Delete Local Ollama" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Local Ollama?" });
+    await waitFor(() => expect(getCalls).toBe(1));
+    expect(within(dialog).getByText(/stored secret is erased/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Delete credential" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This credential is used by Daily sales report.",
+    );
+    await waitFor(() => expect(getCalls).toBe(2));
+    await waitFor(() => {
+      const descriptionId = dialog.getAttribute("aria-describedby");
+      expect(descriptionId).toBeTruthy();
+      expect(document.getElementById(descriptionId!)).toHaveTextContent(/Daily sales report/);
+    });
+    expect(deletedUrl).toBeUndefined();
+
+    await user.click(within(dialog).getByRole("button", { name: "Delete credential" }));
+    await waitFor(() => expect(screen.queryByText("Local Ollama")).not.toBeInTheDocument());
+    expect(deletedUrl).toContain("confirm=true");
+  });
+
+  it("sends no confirmation when the fresh credential is no longer used", async () => {
+    const local = data.credentials[0]!;
+    server.use(
+      http.get("/api/credentials/:id", () =>
+        HttpResponse.json({ ...local, used_by: [] }),
+      ),
+    );
+    let deletedUrl: string | undefined;
+    server.use(
+      http.delete("/api/credentials/:id", ({ request, params }) => {
+        deletedUrl = request.url;
+        data.credentials = data.credentials.filter((credential) => credential.id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = openCredentials();
+    await screen.findByText("Local Ollama");
+
+    await user.click(screen.getByRole("button", { name: "Delete Local Ollama" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Local Ollama?" });
+    expect(await within(dialog).findByText(/stored secret is erased/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Delete credential" }));
+    await waitFor(() => expect(screen.queryByText("Local Ollama")).not.toBeInTheDocument());
+    expect(deletedUrl).not.toContain("confirm=");
+  });
+});
+
 describe.each(["light", "dark"] as const)("credentials accessibility in the %s theme", (theme) => {
   it("has no violations on the list and create dialog", async () => {
     setTheme(theme);

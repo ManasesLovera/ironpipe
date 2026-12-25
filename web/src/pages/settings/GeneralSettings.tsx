@@ -24,7 +24,7 @@ import { SettingsSection } from "./Sections";
 const MAX_RETENTION_DAYS = 3650;
 const MAX_CONCURRENT_RUNS = 1000;
 const SELECT_CLASS =
-  "h-[34px] w-full rounded-md border border-input bg-card px-2 text-base aria-invalid:border-destructive";
+  "h-[34px] w-full rounded-md border border-input bg-card px-2 text-base aria-invalid:border-destructive disabled:pointer-events-none disabled:opacity-50";
 
 const RESTART_LABELS: Partial<Record<keyof Settings, string>> = {
   timezone: "the timezone",
@@ -179,6 +179,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
   }
 
   function updateField(key: FieldKey, value: string) {
+    if (busy) return;
     setDraft({ ...(draft ?? baseline), [key]: value });
     clearErrors();
   }
@@ -221,6 +222,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
       public_url: values.public_url.trim(),
       max_concurrent_runs: Number(values.max_concurrent_runs.trim()),
     };
+    const sentForm = values;
     save.mutate(payload, {
       onSuccess: (updated) => {
         queryClient.setQueryData<Settings>(["settings"], {
@@ -231,7 +233,10 @@ function GeneralForm({ settings }: { settings: Settings }) {
         });
         void queryClient.invalidateQueries({ queryKey: ["settings"] });
         void queryClient.invalidateQueries({ queryKey: ["me"] });
-        setDraft(null);
+        // Keep any edit made while the request was in flight.
+        setDraft((current) =>
+          current !== null && !sameForm(current, sentForm) ? current : null,
+        );
         setTouched({});
         setSubmitted(false);
         clearErrors();
@@ -274,6 +279,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
           <select
             {...control}
             className={SELECT_CLASS}
+            disabled={busy}
             value={values.timezone}
             onChange={(event) => updateField("timezone", event.target.value)}
             onBlur={() => touch("timezone")}
@@ -300,6 +306,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
               min={1}
               max={MAX_RETENTION_DAYS}
               step={1}
+              disabled={busy}
               value={values.run_retention_days}
               onChange={(event) => updateField("run_retention_days", event.target.value)}
               onBlur={() => touch("run_retention_days")}
@@ -319,6 +326,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
               min={1}
               max={MAX_CONCURRENT_RUNS}
               step={1}
+              disabled={busy}
               value={values.max_concurrent_runs}
               onChange={(event) => updateField("max_concurrent_runs", event.target.value)}
               onBlur={() => touch("max_concurrent_runs")}
@@ -338,6 +346,7 @@ function GeneralForm({ settings }: { settings: Settings }) {
             type="url"
             inputMode="url"
             autoComplete="off"
+            disabled={busy}
             value={values.public_url}
             onChange={(event) => updateField("public_url", event.target.value)}
             onBlur={() => touch("public_url")}

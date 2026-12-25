@@ -168,6 +168,63 @@ describe("CredentialForm", () => {
     ).toHaveLength(1);
     expect(screen.queryByLabelText("Type")).not.toBeInTheDocument();
   });
+  it("removes an optional stored value by sending an empty string", async () => {
+    let sent: CredentialInput | undefined;
+    server.use(
+      http.put("/api/credentials/:id", async ({ request }) => {
+        sent = (await request.json()) as CredentialInput;
+        return HttpResponse.json({
+          id: "cred_ai",
+          name: sent.name,
+          type: sent.type,
+          fields_set: sent.data.api_key === "" ? ["base_url"] : ["base_url", "api_key"],
+          used_by: [],
+          created_at: "2026-12-24T15:00:00.000Z",
+          updated_at: "2026-12-24T15:00:00.000Z",
+        });
+      }),
+    );
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+    withClient(
+      <EditCredentialForm
+        credential={{
+          id: "cred_ai",
+          name: "Local Ollama",
+          type: "ai",
+          fields_set: ["base_url", "api_key"],
+          used_by: [],
+          created_at: "2026-12-24T15:00:00.000Z",
+          updated_at: "2026-12-24T15:00:00.000Z",
+        }}
+        onSaved={onSaved}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(await screen.findByLabelText("Base URL")).toBeInTheDocument();
+    // Required stored fields cannot be removed.
+    expect(
+      screen.queryByRole("checkbox", { name: /Remove stored value for Base URL/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Remove stored value for API key" }),
+    );
+    expect(screen.getByLabelText("API key")).toBeDisabled();
+    expect(
+      screen.getByText(/The stored value will be removed when you save/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(sent).toEqual({
+      name: "Local Ollama",
+      type: "ai",
+      data: { api_key: "" },
+    });
+    expect(onSaved.mock.calls[0]?.[0]).toMatchObject({ fields_set: ["base_url"] });
+  });
 });
 
 describe("Inspector integration", () => {

@@ -1,7 +1,7 @@
 import "@/components/app/test-env";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
@@ -33,7 +33,7 @@ afterEach(() => {
   server.resetHandlers();
 });
 
-function renderPage() {
+function renderPageWithClient() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -45,7 +45,11 @@ function renderPage() {
       <Toaster />
     </QueryClientProvider>,
   );
-  return userEvent.setup();
+  return { user: userEvent.setup(), client };
+}
+
+function renderPage() {
+  return renderPageWithClient().user;
 }
 
 function mockSave() {
@@ -195,6 +199,91 @@ describe("VariablesPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("support_email")).toBeInTheDocument();
+  });
+
+  it("keeps variables added elsewhere when saving and deleting", async () => {
+    const sent = mockSave();
+    const user = renderPage();
+    await screen.findByText("support_email");
+
+    await user.click(screen.getByRole("button", { name: "Edit support_email" }));
+    const value = screen.getByLabelText("Value");
+    await user.clear(value);
+    await user.type(value, "team@example.com");
+    // Another tab adds a variable after this page loaded.
+    data.variables.other_tab = "kept";
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("team@example.com")).toBeInTheDocument();
+    expect(sent()).toEqual({
+      support_email: "team@example.com",
+      other_tab: "kept",
+    });
+    expect(await screen.findByText("other_tab")).toBeInTheDocument();
+
+    data.variables.second_tab = "also kept";
+    await user.click(screen.getByRole("button", { name: "Delete support_email" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete support_email?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete variable" }));
+    await waitFor(() => expect(screen.queryByText("support_email")).not.toBeInTheDocument());
+    expect(sent()).toEqual({ other_tab: "kept", second_tab: "also kept" });
+    expect(screen.getByText("other_tab")).toBeInTheDocument();
+    expect(screen.getByText("second_tab")).toBeInTheDocument();
+  });
+
+  it("rechecks duplicates against the fresh list before saving", async () => {
+    const sent = mockSave();
+    const user = renderPage();
+    await screen.findByText("support_email");
+
+    await user.click(screen.getByRole("button", { name: "Edit support_email" }));
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    await user.type(name, "help_email");
+    // Another tab has taken this name since the page loaded.
+    data.variables.help_email = "taken";
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText("A variable named help_email already exists."),
+    ).toBeInTheDocument();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(sent()).toBeUndefined();
+    expect(await screen.findByText("help_email")).toBeInTheDocument();
+
+    await user.clear(name);
+    await user.type(name, "other_help");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("other_help")).toBeInTheDocument();
+    expect(sent()).toEqual({
+      help_email: "taken",
+      other_help: "help@example.com",
+    });
+  });
+
+  it("keeps the editor usable when a refetch removes the variable being edited", async () => {
+    const { user, client } = renderPageWithClient();
+    await screen.findByText("support_email");
+
+    await user.click(screen.getByRole("button", { name: "Edit support_email" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("support_email");
+
+    data.variables = {};
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["variables"] });
+    });
+
+    expect(screen.getByLabelText("Name")).toHaveValue("support_email");
+    expect(
+      await screen.findByText("This variable is no longer on the server. Saving adds it back."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New variable" })[0]).toBeEnabled();
+    expect(screen.getByText("No variables yet")).toBeInTheDocument();
   });
 
   it("deletes a variable after confirmation", async () => {

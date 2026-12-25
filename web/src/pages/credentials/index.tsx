@@ -28,6 +28,7 @@ import {
 } from "@/features/credential-form";
 import {
   api,
+  ApiError,
   type Credential,
   type CredentialTest,
   type CredentialType,
@@ -64,6 +65,19 @@ export function CredentialsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Credential | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Credential | null>(null);
+  const deleteId = deleteTarget?.id ?? "";
+  // Usage can change after the list loaded, so read the credential again when the dialog opens.
+  const deleteCredential = useQuery({
+    queryKey: ["credential", deleteId],
+    queryFn: ({ signal }) => api.credential(deleteId, signal),
+    enabled: deleteTarget !== null,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const deleteView =
+    deleteTarget && deleteCredential.data?.id === deleteTarget.id
+      ? deleteCredential.data
+      : deleteTarget;
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
@@ -279,18 +293,28 @@ export function CredentialsPage() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title={`Delete ${deleteTarget?.name ?? "credential"}?`}
+        title={`Delete ${deleteView?.name ?? "credential"}?`}
         description={
-          deleteTarget && deleteTarget.used_by.length > 0
-            ? `Used by ${deleteTarget.used_by.map((workflow) => workflow.name).join(", ")}. Those workflows will fail when they run until you choose another credential.`
+          deleteView && deleteView.used_by.length > 0
+            ? `Used by ${deleteView.used_by.map((workflow) => workflow.name).join(", ")}. Those workflows will fail when they run until you choose another credential.`
             : "Its stored secret is erased. This cannot be undone."
         }
         confirmLabel="Delete credential"
         destructive
         onConfirm={async () => {
-          if (!deleteTarget) return;
-          const target = deleteTarget;
-          await api.deleteCredential(target.id, target.used_by.length > 0);
+          if (!deleteTarget || !deleteView) return;
+          const target = deleteView;
+          try {
+            await api.deleteCredential(target.id, target.used_by.length > 0);
+          } catch (cause) {
+            if (cause instanceof ApiError && cause.code === "credential_in_use") {
+              // The server knows about usage this dialog missed; refresh the named
+              // workflows so the next click sends confirm=true.
+              await deleteCredential.refetch();
+              void queryClient.invalidateQueries({ queryKey: ["credentials"] });
+            }
+            throw cause;
+          }
           queryClient.setQueryData<Credential[]>(["credentials"], (old = []) =>
             old.filter((credential) => credential.id !== target.id),
           );

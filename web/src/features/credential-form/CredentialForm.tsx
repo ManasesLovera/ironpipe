@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Loading } from "@/components/ui/spinner";
 import type { CredentialFormProps } from "@/features/inspector";
 import {
@@ -55,6 +57,7 @@ function CredentialFields({
   const [chosenType, setChosenType] = useState<CredentialTypeName | "">("");
   const [name, setName] = useState(credential?.name ?? "");
   const [data, setData] = useState<Record<string, string>>({});
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string>();
@@ -125,8 +128,26 @@ function CredentialFields({
   function changeType(next: CredentialTypeName) {
     setChosenType(next);
     setData({});
+    setRemoved(new Set());
     setTouched(new Set());
     setSubmitted(false);
+    clearServerErrors();
+  }
+
+  function toggleRemove(key: string, remove: boolean) {
+    setRemoved((current) => {
+      const next = new Set(current);
+      if (remove) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    if (remove) {
+      setData((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    }
     clearServerErrors();
   }
 
@@ -146,6 +167,11 @@ function CredentialFields({
     // stored value, while an empty string would erase it on the server.
     const values: Record<string, string> = {};
     for (const field of definition.fields) {
+      if (mode === "edit" && removed.has(field.key)) {
+        // The server treats an empty string as removing the stored value.
+        values[field.key] = "";
+        continue;
+      }
       const value = data[field.key] ?? "";
       if (value !== "") values[field.key] = value;
     }
@@ -168,6 +194,7 @@ function CredentialFields({
       if (!mounted.current) return;
       // Forget typed secrets before the form closes.
       setData({});
+      setRemoved(new Set());
       onSaved(saved);
     } catch (cause) {
       if (!mounted.current) return;
@@ -240,8 +267,11 @@ function CredentialFields({
 
       {definition.fields.map((field) => {
         const stored = credential?.fields_set.includes(field.key) ?? false;
-        const storedHint =
-          mode === "edit" && stored
+        const isRemoved = mode === "edit" && removed.has(field.key);
+        const canRemove = mode === "edit" && stored && !field.required;
+        const storedHint = isRemoved
+          ? "The stored value will be removed when you save."
+          : mode === "edit" && stored
             ? "A stored value is kept unless you enter a new one."
             : undefined;
         const hint = [field.help, storedHint].filter(Boolean).join(" ") || undefined;
@@ -251,20 +281,43 @@ function CredentialFields({
         return (
           <Field key={field.key} label={field.label} hint={hint} error={error}>
             {(control) => (
-              <Input
-                {...control}
-                type={field.secret ? "password" : "text"}
-                autoComplete={field.secret ? "new-password" : "off"}
-                value={data[field.key] ?? ""}
-                placeholder={
-                  mode === "edit" && stored ? "Enter a new value to replace it" : undefined
-                }
-                onChange={(event) => {
-                  setData({ ...data, [field.key]: event.target.value });
-                  clearServerErrors();
-                }}
-                onBlur={() => touch(field.key)}
-              />
+              <>
+                <Input
+                  {...control}
+                  type={field.secret ? "password" : "text"}
+                  autoComplete={field.secret ? "new-password" : "off"}
+                  value={data[field.key] ?? ""}
+                  disabled={isRemoved}
+                  placeholder={
+                    isRemoved
+                      ? "Stored value will be removed"
+                      : mode === "edit" && stored
+                        ? "Enter a new value to replace it"
+                        : undefined
+                  }
+                  onChange={(event) => {
+                    setData({ ...data, [field.key]: event.target.value });
+                    clearServerErrors();
+                  }}
+                  onBlur={() => touch(field.key)}
+                />
+                {canRemove && (
+                  <div className="flex w-fit items-center gap-2">
+                    <Checkbox
+                      id={`credential-remove-${field.key}`}
+                      checked={isRemoved}
+                      onCheckedChange={(checked) => toggleRemove(field.key, checked === true)}
+                      aria-label={`Remove stored value for ${field.label}`}
+                    />
+                    <Label
+                      htmlFor={`credential-remove-${field.key}`}
+                      className="text-xs font-normal text-muted-foreground"
+                    >
+                      Remove stored value
+                    </Label>
+                  </div>
+                )}
+              </>
             )}
           </Field>
         );

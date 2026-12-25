@@ -1,7 +1,7 @@
 import "@/components/app/test-env";
 
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw/http";
@@ -191,6 +191,54 @@ describe("General settings", () => {
     await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("disables fields while saving so edits made in flight are not lost", async () => {
+    let sent: Settings | undefined;
+    let release: (() => void) | undefined;
+    server.use(
+      http.put("/api/settings", async ({ request }) => {
+        sent = (await request.json()) as Settings;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        data.settings = sent;
+        return HttpResponse.json({ ...sent, restart_required: [] });
+      }),
+    );
+    const { user } = openSettings();
+    const url = await screen.findByLabelText("Public URL");
+    const retention = screen.getByLabelText("Run retention (days)");
+
+    await user.clear(retention);
+    await user.type(retention, "14");
+    await user.clear(url);
+    await user.type(url, "https://slow.example.com");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+
+    expect(retention).toBeDisabled();
+    expect(url).toBeDisabled();
+    expect(screen.getByLabelText("Timezone")).toBeDisabled();
+    expect(screen.getByLabelText("Maximum concurrent runs")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+
+    // A change sent directly while saving is ignored rather than discarded later.
+    fireEvent.change(retention, { target: { value: "7" } });
+    expect(retention).toHaveValue(14);
+    expect(sent).toMatchObject({
+      run_retention_days: 14,
+      public_url: "https://slow.example.com",
+    });
+
+    await act(async () => {
+      release?.();
+    });
+    await waitFor(() => expect(retention).toBeEnabled());
+    expect(retention).toHaveValue(14);
+    expect(url).toHaveValue("https://slow.example.com");
+    expect(retention).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
   });
 
   it("lets the user discard local edits without leaving", async () => {

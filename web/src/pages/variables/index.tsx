@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, VariableIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
@@ -54,6 +54,7 @@ function VariableEditorRow({
   editing,
   keyError,
   busy,
+  note,
   onChange,
   onKeyBlur,
   onKeyDown,
@@ -63,6 +64,7 @@ function VariableEditorRow({
   editing: EditState;
   keyError: string | undefined;
   busy: boolean;
+  note?: string;
   onChange: (patch: Partial<EditState>) => void;
   onKeyBlur: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -71,12 +73,14 @@ function VariableEditorRow({
 }) {
   return (
     <li className="flex flex-col gap-3 p-3">
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name" error={keyError}>
           {(control) => (
             <Input
               {...control}
               autoFocus
+              disabled={busy}
               value={editing.key}
               onChange={(event) => onChange({ key: event.target.value })}
               onBlur={onKeyBlur}
@@ -88,6 +92,7 @@ function VariableEditorRow({
           {(control) => (
             <Input
               {...control}
+              disabled={busy}
               value={editing.value}
               onChange={(event) => onChange({ value: event.target.value })}
               onKeyDown={onKeyDown}
@@ -118,10 +123,7 @@ export function VariablesPage() {
   const [serverIssues, setServerIssues] = useState<Issue[]>([]);
   const [saveError, setSaveError] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-
-  const save = useMutation({
-    mutationFn: (next: Variables) => api.saveVariables(next),
-  });
+  const [saving, setSaving] = useState(false);
 
   if (variablesQuery.error) {
     return (
@@ -141,7 +143,7 @@ export function VariablesPage() {
   }
 
   const variables = variablesQuery.data ?? {};
-  const busy = save.isPending;
+  const busy = saving;
 
   function clearErrors() {
     setServerIssues([]);
@@ -174,38 +176,51 @@ export function VariablesPage() {
     clearErrors();
   }
 
-  function saveEditing() {
+  async function saveEditing() {
     if (!editing || busy) return;
     setSubmitted(true);
     clearErrors();
     if (checkKey(editing, variables)) return;
 
-    const wasNew = editing.originalKey === null;
-    const savedKey = editing.key;
-    const next: Variables = { ...variables };
-    if (editing.originalKey !== null) delete next[editing.originalKey];
-    next[editing.key] = editing.value;
-
-    save.mutate(next, {
-      onSuccess: (saved) => {
-        queryClient.setQueryData<Variables>(["variables"], saved);
-        void queryClient.invalidateQueries({ queryKey: ["variables"] });
-        setEditing(null);
-        setSubmitted(false);
-        clearErrors();
-        toast.success(wasNew ? `Added ${savedKey}` : `Updated ${savedKey}`);
-      },
-      onError: (cause) => {
-        if (cause instanceof ApiError) {
-          setSaveError(cause.message);
-          setServerIssues(cause.issues);
-        } else {
-          setSaveError(
-            cause instanceof Error ? cause.message : "Could not save the variable. Try again.",
-          );
-        }
-      },
-    });
+    const state = editing;
+    const wasNew = state.originalKey === null;
+    const savedKey = state.key;
+    setSaving(true);
+    try {
+      // Start from the server's current map so changes made elsewhere survive.
+      const fresh = await api.variables();
+      queryClient.setQueryData<Variables>(["variables"], fresh);
+      const duplicate = Object.keys(fresh).some(
+        (existing) => existing === state.key && existing !== state.originalKey,
+      );
+      if (duplicate) {
+        setServerIssues([
+          { path: "key", message: `A variable named ${state.key} already exists.`, node_id: null },
+        ]);
+        return;
+      }
+      const next: Variables = { ...fresh };
+      if (state.originalKey !== null) delete next[state.originalKey];
+      next[state.key] = state.value;
+      const saved = await api.saveVariables(next);
+      queryClient.setQueryData<Variables>(["variables"], saved);
+      void queryClient.invalidateQueries({ queryKey: ["variables"] });
+      setEditing(null);
+      setSubmitted(false);
+      clearErrors();
+      toast.success(wasNew ? `Added ${savedKey}` : `Updated ${savedKey}`);
+    } catch (cause) {
+      if (cause instanceof ApiError) {
+        setSaveError(cause.message);
+        setServerIssues(cause.issues);
+      } else {
+        setSaveError(
+          cause instanceof Error ? cause.message : "Could not save the variable. Try again.",
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -234,6 +249,12 @@ export function VariablesPage() {
 
   const entries = Object.entries(variables);
   const showNewRow = editing?.originalKey === null;
+  // If a refetch drops the variable being edited, keep its editor visible so the
+  // page cannot stay locked with disabled actions.
+  const editorMissing =
+    editing !== null &&
+    editing.originalKey !== null &&
+    !(editing.originalKey in variables);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -261,7 +282,7 @@ export function VariablesPage() {
         <div className="rounded-lg border bg-panel">
           <Loading />
         </div>
-      ) : entries.length === 0 && !showNewRow ? (
+      ) : entries.length === 0 && !showNewRow && !editorMissing ? (
         <div className="rounded-lg border bg-panel">
           <EmptyState
             icon={VariableIcon}
@@ -281,6 +302,25 @@ export function VariablesPage() {
               editing={editing}
               keyError={keyError}
               busy={busy}
+              onChange={updateEditing}
+              onKeyBlur={() =>
+                setEditing((current) =>
+                  current ? { ...current, keyTouched: true } : current,
+                )
+              }
+              onKeyDown={handleKeyDown}
+              onCancel={cancelEdit}
+              onSave={saveEditing}
+            />
+          )}
+
+          {editorMissing && editing && (
+            <VariableEditorRow
+              key={editing.originalKey ?? "missing"}
+              editing={editing}
+              keyError={keyError}
+              busy={busy}
+              note="This variable is no longer on the server. Saving adds it back."
               onChange={updateEditing}
               onKeyBlur={() =>
                 setEditing((current) =>
@@ -375,7 +415,9 @@ export function VariablesPage() {
         onConfirm={async () => {
           if (deleteTarget === null) return;
           const target = deleteTarget;
-          const next: Variables = { ...variables };
+          // Re-read first so other variables added since the page loaded survive.
+          const fresh = await api.variables();
+          const next: Variables = { ...fresh };
           delete next[target];
           const saved = await api.saveVariables(next);
           queryClient.setQueryData<Variables>(["variables"], saved);
