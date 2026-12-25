@@ -8,6 +8,7 @@
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     sync::{Mutex, OnceLock, PoisonError},
+    time::Duration,
 };
 
 use axum::{
@@ -33,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq as _;
+use tower_http::timeout::TimeoutLayer;
 
 use crate::{
     error::{ApiError, ApiJson},
@@ -47,6 +49,10 @@ const WAIT_LIMIT_SECONDS: i64 = 30;
 const RATE_LIMIT_MAX: usize = 60;
 /// Length of the per-path rate-limit window in seconds.
 const RATE_LIMIT_WINDOW_SECS: i64 = 60;
+/// Most distinct rate-limit buckets kept before old ones are dropped.
+const MAX_RATE_BUCKETS: usize = 4_096;
+/// HTTP timeout for public webhook requests and test listeners.
+const HOOK_HTTP_TIMEOUT: Duration = Duration::from_secs(65);
 
 static RATE_LIMITS: OnceLock<Mutex<HashMap<String, VecDeque<DateTime<Utc>>>>> = OnceLock::new();
 
@@ -59,6 +65,10 @@ pub(crate) fn router() -> Router<AppState> {
             "/api/workflows/{id}/listen",
             post(start_listen).delete(stop_listen),
         )
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            HOOK_HTTP_TIMEOUT,
+        ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -591,13 +601,16 @@ fn check_rate_limit(
     let now = state.clock().now();
     let limiter = RATE_LIMITS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = limiter.lock().unwrap_or_else(PoisonError::into_inner);
-    if map.len() > 4096 {
+    if map.len() > MAX_RATE_BUCKETS {
         let window = chrono::Duration::seconds(RATE_LIMIT_WINDOW_SECS);
         map.retain(|_, queue| {
             queue
                 .back()
                 .is_some_and(|last| now.signed_duration_since(*last) < window)
         });
+        if map.len() > MAX_RATE_BUCKETS {
+            map.clear();
+        }
     }
     let queue = map.entry(key).or_default();
     while let Some(front) = queue.front().copied() {
@@ -855,7 +868,10 @@ fn parse_pairs(bytes: &[u8]) -> Value {
     Value::Object(map)
 }
 
-fn parse_body(content_type: Option<&HeaderValue>, bytes: &[u8]) -> Result<Value, ApiError> {
+pub(super) fn parse_body(
+    content_type: Option<&HeaderValue>,
+    bytes: &[u8],
+) -> Result<Value, ApiError> {
     if bytes.is_empty() {
         return Ok(Value::Null);
     }

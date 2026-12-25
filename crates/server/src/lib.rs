@@ -31,6 +31,15 @@ pub use config::{Config, ConfigError, ConfigOverrides};
 pub use secrets::{SecretService, SecretsError};
 pub use state::{AppState, OpenOptions, StartupError};
 
+/// Parses a webhook request body exactly as the public webhook routes do.
+///
+/// Exposed for fuzz testing; returns whether the body parsed.
+#[doc(hidden)]
+#[must_use]
+pub fn parse_webhook_body_for_fuzz(content_type: Option<&str>, body: &[u8]) -> bool {
+    routes::parse_webhook_body(content_type, body)
+}
+
 /// Builds the HTTP application around `state`.
 ///
 /// Every `/api` route requires a session cookie or an API token, except setup and

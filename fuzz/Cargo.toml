@@ -1,0 +1,49 @@
+[package]
+name = "ironpipe-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ironpipe-ai = { path = "../crates/ai" }
+ironpipe-core = { path = "../crates/core" }
+ironpipe-nodes = { path = "../crates/nodes" }
+ironpipe-script = { path = "../crates/script" }
+ironpipe-server = { path = "../crates/server" }
+serde_json = "1"
+
+# Keep one binary per fuzz target, as cargo-fuzz expects.
+[[bin]]
+name = "workflow_parse"
+path = "fuzz_targets/workflow_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "template_parse"
+path = "fuzz_targets/template_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "curl_parse"
+path = "fuzz_targets/curl_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webhook_body"
+path = "fuzz_targets/webhook_body.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
