@@ -24,7 +24,7 @@
 use std::{
     borrow::Cow,
     collections::BTreeMap,
-    sync::{Arc, Mutex, PoisonError, RwLock},
+    sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak},
 };
 
 use chrono::Utc;
@@ -37,9 +37,14 @@ use ironpipe_core::{
     store::{ChatStore, Store},
 };
 use serde_json::Value;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::events::RunChannel;
+use crate::{
+    events::RunChannel,
+    launcher::Inner,
+    suspend::{PendingStart, ResumeToken},
+};
 
 /// The text that replaces a secret.
 const REDACTED: &str = "[redacted]";
@@ -201,6 +206,15 @@ pub(crate) struct Services {
     pub(crate) registry: Arc<NodeRegistry>,
     pub(crate) credentials: Arc<dyn CredentialResolver>,
     pub(crate) http: reqwest::Client,
+    /// The engine that owns these services, set once by [`crate::Engine::new`].
+    pub(crate) engine: OnceLock<Weak<Inner>>,
+}
+
+impl Services {
+    /// The engine, unless it was dropped.
+    pub(crate) fn inner(&self) -> Option<Arc<Inner>> {
+        self.engine.get().and_then(Weak::upgrade)
+    }
 }
 
 /// What exists from the moment a run is accepted, also while it is queued.
@@ -216,12 +230,105 @@ pub(crate) struct RunFrame {
     /// Set once the run decides its final status; a cancel after that is refused.
     pub(crate) finalizing: Mutex<bool>,
     pub(crate) reporter: Mutex<Option<RunReporter>>,
+    /// The calling run, for child runs.
+    pub(crate) parent_run: Option<RunId>,
+    /// Resumes waiting to be picked up by the run's task.
+    pub(crate) inbox: Mutex<Inbox>,
+    /// Wakes the run's task when a resume arrives.
+    pub(crate) resume_notify: Notify,
+}
+
+/// Resumes handed to an active run.
+#[derive(Debug, Default)]
+pub(crate) struct Inbox {
+    /// Whether the run's task still takes resumes. Closed when the run releases its
+    /// memory while waiting, or when it starts to end.
+    pub(crate) open: bool,
+    /// Resumes not yet started.
+    pub(crate) jobs: Vec<PendingStart>,
 }
 
 impl RunFrame {
+    /// Builds a frame whose inbox is open.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        services: Arc<Services>,
+        run_id: RunId,
+        workflow_id: WorkflowId,
+        workflow: Arc<Workflow>,
+        channel: Arc<RunChannel>,
+        reporter: Option<RunReporter>,
+        parent_run: Option<RunId>,
+    ) -> Self {
+        Self {
+            services,
+            run_id,
+            workflow_id,
+            workflow,
+            channel,
+            redactor: Redactor::default(),
+            user_cancel: CancellationToken::new(),
+            finalizing: Mutex::new(false),
+            reporter: Mutex::new(reporter),
+            parent_run,
+            inbox: Mutex::new(Inbox {
+                open: true,
+                jobs: Vec::new(),
+            }),
+            resume_notify: Notify::new(),
+        }
+    }
+
     /// Sends an event. Call it after the matching state is saved.
     pub(crate) fn emit(&self, kind: RunEventKind) {
         self.channel.emit(self.services.clock.now(), kind);
+    }
+
+    /// Hands a resume to this run if it still takes them. Call under the engine's
+    /// control lock.
+    pub(crate) fn push_resume(&self, job: PendingStart) -> bool {
+        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        if !inbox.open {
+            return false;
+        }
+        inbox.jobs.push(job);
+        drop(inbox);
+        self.resume_notify.notify_one();
+        true
+    }
+
+    /// Takes the resumes waiting in the inbox.
+    pub(crate) fn take_jobs(&self) -> Vec<PendingStart> {
+        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        inbox.jobs.drain(..).collect()
+    }
+
+    /// Refuses further resumes (and drops waiting ones).
+    pub(crate) fn close_inbox(&self) {
+        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        inbox.open = false;
+        inbox.jobs.clear();
+    }
+
+    /// Whether the inbox still takes resumes.
+    pub(crate) fn takes_resumes(&self) -> bool {
+        self.inbox
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open
+    }
+
+    /// The engine this run belongs to, unless it was dropped.
+    pub(crate) fn inner_arc(&self) -> Option<Arc<Inner>> {
+        self.services.inner()
+    }
+
+    /// Takes the reporter out of the frame.
+    pub(crate) fn take_reporter(&self) -> Option<RunReporter> {
+        self.reporter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
@@ -339,9 +446,14 @@ pub(crate) struct StepContext {
     steps: Arc<BTreeMap<String, StepData>>,
     io: Arc<StepIo>,
     cancel: CancellationToken,
+    /// Child runs this attempt started and waits for.
+    children: Arc<Mutex<Vec<RunId>>>,
+    /// The resume token of this attempt, created on first use.
+    resume: Arc<Mutex<Option<ResumeToken>>>,
 }
 
 impl StepContext {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         shared: Arc<RunShared>,
         node_index: usize,
@@ -350,6 +462,8 @@ impl StepContext {
         steps: Arc<BTreeMap<String, StepData>>,
         io: Arc<StepIo>,
         cancel: CancellationToken,
+        children: Arc<Mutex<Vec<RunId>>>,
+        resume: Arc<Mutex<Option<ResumeToken>>>,
     ) -> Self {
         Self {
             shared,
@@ -359,6 +473,8 @@ impl StepContext {
             steps,
             io,
             cancel,
+            children,
+            resume,
         }
     }
 
@@ -448,19 +564,28 @@ impl NodeContext for StepContext {
         }
     }
 
-    // TASK 11 HOOK: start the child run here. Return `ChildRun::Waiting` when the
-    // caller must suspend, and honour `MAX_CHILD_DEPTH` using `RunInfo::depth`.
     async fn run_workflow(
         &self,
         id: WorkflowId,
         items: Vec<Item>,
         wait: bool,
     ) -> Result<ChildRun, NodeError> {
-        let _ = (id, items, wait);
-        Err(NodeError::new(
-            "child_runs_unavailable",
-            "This engine cannot run another workflow yet.",
-        ))
+        let child = crate::subworkflow::start_child(
+            &self.shared.frame.services,
+            &self.shared.info,
+            &self.spec().id,
+            id,
+            items,
+            wait,
+        )
+        .await?;
+        if let ChildRun::Waiting(child_id) = &child {
+            self.children
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(*child_id);
+        }
+        Ok(child)
     }
 
     async fn respond(&self, response: TriggerResponse) -> Result<(), NodeError> {
@@ -485,12 +610,25 @@ impl NodeContext for StepContext {
         Ok(())
     }
 
-    // TASK 11 HOOK: create the suspension token and build the public resume URL here.
     async fn resume_url(&self) -> Result<String, NodeError> {
-        Err(NodeError::new(
-            "resume_unavailable",
-            "This engine cannot create resume URLs yet.",
-        ))
+        let token = {
+            let mut slot = self.resume.lock().unwrap_or_else(PoisonError::into_inner);
+            if slot.is_none() {
+                *slot = Some(ResumeToken::generate());
+            }
+            slot.as_ref().map(|token| token.text.clone())
+        };
+        let Some(token) = token else {
+            return Err(NodeError::new(
+                "resume_unavailable",
+                "The resume link could not be created.",
+            ));
+        };
+        let base = self.shared.frame.services.inner().map_or_else(
+            || crate::launcher::DEFAULT_PUBLIC_URL.to_owned(),
+            |inner| inner.public_url(),
+        );
+        Ok(format!("{}/resume/{token}", base.trim_end_matches('/')))
     }
 
     fn chat_store(&self) -> &dyn ChatStore {
