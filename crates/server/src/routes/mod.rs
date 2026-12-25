@@ -16,7 +16,7 @@ mod setup;
 mod tools;
 pub(crate) mod workflows;
 
-use axum::Router;
+use axum::{Router, http::HeaderValue};
 
 use crate::state::AppState;
 
@@ -37,4 +37,11 @@ pub(crate) fn router() -> Router<AppState> {
         .merge(setup::router())
         .merge(tools::router())
         .merge(workflows::router())
+}
+
+/// Parses a webhook request body exactly as the public webhook routes do, for
+/// fuzz targets.
+pub(crate) fn parse_webhook_body(content_type: Option<&str>, body: &[u8]) -> bool {
+    let header = content_type.and_then(|value| HeaderValue::from_str(value).ok());
+    hooks::parse_body(header.as_ref(), body).is_ok()
 }

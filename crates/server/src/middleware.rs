@@ -59,7 +59,18 @@ pub(crate) async fn require_auth(
     next: Next,
 ) -> Response {
     let path = request.uri().path().to_owned();
-    if !is_api_path(&path) || is_public_api(request.method(), &path) {
+    let public = is_public_api(request.method(), &path);
+    if !is_api_path(&path) || public {
+        // Public state-changing routes (setup and login) are still browser
+        // endpoints. When a browser sends an Origin, it must match the public
+        // URL, so another site cannot drive them through DNS rebinding.
+        if public
+            && !is_safe_method(request.method())
+            && request.headers().contains_key(ORIGIN)
+            && let Err(error) = check_origin(state.config(), request.headers())
+        {
+            return error.into_response();
+        }
         return next.run(request).await;
     }
     match authenticate(&state, request.headers()).await {

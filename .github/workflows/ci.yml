@@ -35,3 +35,30 @@ jobs:
           tool: just
       - run: npm install --global markdownlint-cli@0.48.0
       - run: just check
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo +nightly install cargo-fuzz --locked
+      - name: Build fuzz targets
+        run: cargo +nightly fuzz build
+      - name: Fuzz each parser for a fixed time
+        run: |
+          set -euo pipefail
+          for target in workflow_parse template_parse curl_parse webhook_body; do
+            echo "::group::fuzz $target"
+            timeout 120 cargo +nightly fuzz run "$target" -- -max_total_time=20 -timeout=5 -rss_limit_mb=2048
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore
