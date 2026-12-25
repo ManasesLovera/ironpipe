@@ -346,6 +346,9 @@ pub(crate) async fn notify_parent_locked(inner: &Inner, child: RunId, result: &R
                 if let Err(error) = inner.continue_or_push_locked(parent, vec![job]).await {
                     tracing::warn!(run = %suspension.run_id, %error, "could not continue the calling run");
                 }
+                inner
+                    .cleanup_discardable_children_locked(suspension.run_id)
+                    .await;
             }
             Ok(_) => {}
             Err(error) => {
@@ -418,6 +421,9 @@ pub(crate) async fn ready_child_jobs(inner: &Inner, state: &RunState) -> Vec<Pen
             }
         }
     }
+    if !jobs.is_empty() {
+        inner.cleanup_discardable_children_locked(run_id).await;
+    }
     jobs
 }
 
@@ -461,6 +467,7 @@ pub(crate) fn resume_if_children_finished<'a>(
         if let Err(error) = inner.continue_or_push_locked(parent, vec![job]).await {
             tracing::warn!(run = %run_id, %error, "could not continue a run whose children already ended");
         }
+        inner.cleanup_discardable_children_locked(run_id).await;
     })
 }
 
@@ -501,5 +508,6 @@ pub(crate) async fn cancel_descendants_locked(inner: &Inner, root: RunId) {
                 None => break,
             }
         }
+        inner.cleanup_discardable_children_locked(parent).await;
     }
 }

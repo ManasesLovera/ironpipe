@@ -76,10 +76,11 @@ async fn a_child_that_finished_before_its_parent_saved_its_wait_still_resumes_th
 }
 
 #[tokio::test]
-async fn a_child_with_save_runs_none_keeps_its_result_for_its_waiting_parent() {
+async fn a_child_with_save_runs_none_is_kept_until_its_result_is_consumed_then_deleted() {
     let fixture = Fixture::new().await;
     let engine = fixture.engine();
     let mut child = Linear::new("discarding child", workflow_trigger("call"))
+        .then(wait("cw").with_params(json!({ "kind": "approval" })))
         .then(set("leaf"))
         .build();
     child.settings.save_runs = SaveRuns::None;
@@ -88,19 +89,40 @@ async fn a_child_with_save_runs_none_keeps_its_result_for_its_waiting_parent() {
         .then(run_workflow("call", child_id, true))
         .then(set("after"))
         .build();
-    let (run, result) = fixture.run(&engine, &parent).await;
+    let handle = fixture.start(&engine, &parent).await;
+    let run = handle.run_id;
+    fixture.wait_status(run, RunStatus::Waiting).await;
+    let child_run = children(&fixture, run).await.remove(0).id;
+    fixture.wait_status(child_run, RunStatus::Waiting).await;
+    // While the parent waits for it, the child that would not be kept is still there.
+    assert!(fixture.store.load_run(child_run).await.unwrap().is_some());
+
+    let child_suspension = fixture.suspensions(child_run).await.remove(0);
+    engine
+        .resume(child_suspension.id, ResumeData::Submitted(json!(1)))
+        .await
+        .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(5), handle.result)
+        .await
+        .expect("the parent did not finish")
+        .unwrap();
     assert_eq!(result.status, RunStatus::Success);
     let trail = trail(&result);
     assert!(
         trail.contains(&"leaf".to_owned()),
-        "child result was kept: {trail:?}"
+        "the parent received the child's output: {trail:?}"
     );
     assert_eq!(trail.last().map(String::as_str), Some("after"));
-    // The child run still exists while its parent is active; it is not discarded before
-    // the parent could read its result.
-    let child_runs = children(&fixture, run).await;
-    assert_eq!(child_runs.len(), 1);
-    assert_eq!(child_runs[0].status, RunStatus::Success);
+    // Once the parent has consumed the result, the child run is removed.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fixture.store.load_run(child_run).await.unwrap().is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "the child run with save_runs none was not deleted"
+        );
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    assert!(children(&fixture, run).await.is_empty());
     let state = fixture.state(run).await;
     assert_eq!(step_status(&state, "call"), Some(StepStatus::Success));
 }
@@ -317,6 +339,45 @@ async fn the_run_timeout_counts_active_time_and_not_waiting_time() {
     assert!(
         (Duration::from_millis(150)..Duration::from_millis(160)).contains(&elapsed),
         "{elapsed:?}"
+    );
+    assert_eq!(env.probe.starts("b"), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn parallel_branches_do_not_double_count_active_time() {
+    // Two branches run in parallel for 60 ms, one of them then waits. The run was
+    // active for 60 ms, not 120: 40 ms of the 100 ms budget are left after the wait.
+    let env = memory_engine();
+    let mut workflow = ironpipe_core::testkit::WorkflowBuilder::new("parallel")
+        .spec(trigger("t"))
+        .spec(wait("w").with_params(json!({ "kind": "approval", "sleep_ms": 60 })))
+        .spec(set("s").with_params(json!({ "sleep_ms": 60 })))
+        .spec(set("b").with_params(json!({ "sleep_ms": 30 })))
+        .edge("t", "w")
+        .edge("t", "s")
+        .edge("w", "b")
+        .build();
+    workflow.settings.timeout_ms = 100;
+    let handle = env.start(&workflow).await;
+    let run = handle.run_id;
+    loop {
+        let state = env.store.load_run(run).await.unwrap().unwrap();
+        if state.run.status == RunStatus::Waiting {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let suspension = env.store.list_suspensions(run).await.unwrap().remove(0);
+    env.engine
+        .resume(suspension.id, ResumeData::Submitted(json!(1)))
+        .await
+        .unwrap();
+    let result = handle.result.await.unwrap();
+    assert_eq!(
+        result.status,
+        RunStatus::Success,
+        "{:?}",
+        result.error.as_ref().map(|e| e.error.code.clone())
     );
     assert_eq!(env.probe.starts("b"), 1);
 }

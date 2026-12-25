@@ -338,14 +338,13 @@ impl Inner {
         if matches!(status, RunStatus::Failed | RunStatus::Cancelled) {
             crate::subworkflow::cancel_descendants_locked(self, frame.run_id).await;
         }
-        let discard = match frame.workflow.settings.save_runs {
-            ironpipe_core::SaveRuns::All => false,
-            ironpipe_core::SaveRuns::Failed => status != RunStatus::Failed,
-            ironpipe_core::SaveRuns::None => true,
-        };
-        // A child run stays while its parent is still active: the parent may be about to
-        // save its wait for this child, or may be waiting for more children and needs
-        // this child's result when it resumes.
+        // A finished child is kept while its parent still needs its result; the child
+        // is deleted later, when the parent ends or its wait is claimed with the result.
+        self.cleanup_discardable_children_locked(frame.run_id).await;
+        if let Some(parent) = frame.parent_run {
+            self.cleanup_discardable_children_locked(parent).await;
+        }
+        let discard = Self::discards(&frame.workflow.settings, status);
         let parent_active = match frame.parent_run {
             Some(parent) => match self.services.store.load_run(parent).await {
                 Ok(Some(state)) => !state.run.status.is_terminal(),
@@ -359,6 +358,14 @@ impl Inner {
         };
         if discard
             && !parent_active
+            && self
+                .services
+                .store
+                .load_run(frame.run_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some()
             && let Err(error) = self.services.store.delete_run(frame.run_id).await
         {
             tracing::warn!(run = %frame.run_id, %error, "could not delete the finished run");
@@ -369,6 +376,98 @@ impl Inner {
         });
         self.drop_channel(frame.run_id);
         frame.report(Ok(result));
+    }
+
+    /// Whether a finished run with these settings is not kept.
+    fn discards(settings: &ironpipe_core::Settings, status: RunStatus) -> bool {
+        match settings.save_runs {
+            ironpipe_core::SaveRuns::All => false,
+            ironpipe_core::SaveRuns::Failed => status != RunStatus::Failed,
+            ironpipe_core::SaveRuns::None => true,
+        }
+    }
+
+    /// Deletes the finished children of `parent` whose own `save_runs` setting discards
+    /// them, once their result is no longer needed: either the parent ended, or every
+    /// wait of the parent for the child is claimed with the child's result in its claim.
+    /// A child with no wait yet is kept, because the parent may still save one. Call
+    /// with the control lock held.
+    pub(crate) async fn cleanup_discardable_children_locked(&self, parent: RunId) {
+        let store = &self.services.store;
+        let parent_terminal = match store.load_run(parent).await {
+            Ok(Some(state)) => state.run.status.is_terminal(),
+            Ok(None) => true,
+            Err(error) => {
+                tracing::warn!(run = %parent, %error, "could not read a parent run");
+                return;
+            }
+        };
+        let suspensions = if parent_terminal {
+            Vec::new()
+        } else {
+            match store.list_suspensions(parent).await {
+                Ok(suspensions) => suspensions,
+                Err(error) => {
+                    tracing::warn!(run = %parent, %error, "could not list the waits of a parent run");
+                    return;
+                }
+            }
+        };
+        let mut after = None;
+        loop {
+            let filter = ironpipe_core::store::RunFilter {
+                parent_run_id: Some(parent),
+                after,
+                limit: RECOVERY_PAGE,
+                ..Default::default()
+            };
+            let page = match store.list_runs(&filter).await {
+                Ok(page) => page,
+                Err(error) => {
+                    tracing::warn!(run = %parent, %error, "could not list the children to clean up");
+                    break;
+                }
+            };
+            for summary in &page.runs {
+                let Ok(Some(child)) = store.load_run(summary.id).await else {
+                    continue;
+                };
+                if !child.run.status.is_terminal()
+                    || !Self::discards(&child.run.run.definition.settings, child.run.status)
+                {
+                    continue;
+                }
+                if !parent_terminal {
+                    let matching: Vec<&ironpipe_core::store::Suspension> = suspensions
+                        .iter()
+                        .filter(|suspension| {
+                            suspension.cancelled_at.is_none()
+                                && suspension.child_run_ids.contains(&summary.id)
+                        })
+                        .collect();
+                    // No wait yet: the parent may still save one. A wait still open, or
+                    // claimed without the child's result, still needs the child run.
+                    let needed = matching.is_empty()
+                        || matching.iter().any(|suspension| {
+                            suspension.claimed_at.is_none()
+                                || !matches!(
+                                    suspension.resume_data,
+                                    Some(ResumeData::ChildFinished(_))
+                                )
+                        });
+                    if needed {
+                        continue;
+                    }
+                }
+                if let Err(error) = store.delete_run(summary.id).await {
+                    tracing::warn!(run = %summary.id, %error, "could not delete a finished child run");
+                }
+            }
+            match page.next {
+                Some(cursor) => after = Some(cursor),
+                None => break,
+            }
+        }
     }
 
     /// Marks the steps a terminal run leaves behind as cancelled.
@@ -541,6 +640,13 @@ impl Inner {
         let inactive = self.cancel_one_locked(run).await?;
         if inactive {
             crate::subworkflow::cancel_descendants_locked(self, run).await;
+            self.cleanup_discardable_children_locked(run).await;
+            if let Ok(Some(state)) = self.services.store.load_run(run).await
+                && let Some(parent) = state.run.run.parent
+            {
+                self.cleanup_discardable_children_locked(parent.run_id)
+                    .await;
+            }
         }
         Ok(())
     }
@@ -605,6 +711,7 @@ impl Inner {
         if state.run.run.parent.is_some() {
             crate::subworkflow::notify_parent_locked(self, run, &result).await;
         }
+        self.cleanup_discardable_children_locked(run).await;
         if let Some(reporter) = self.take_reporter(run) {
             reporter.finish(Ok(result));
         }

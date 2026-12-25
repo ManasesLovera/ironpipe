@@ -153,40 +153,20 @@ fn run_timeout_error(timeout_ms: u64) -> RunError {
     }
 }
 
-/// Milliseconds from `from` to `to`, or zero when `to` is not after `from`.
-fn ms_between(from: DateTime<Utc>, to: DateTime<Utc>) -> u64 {
-    let ms = (to - from).num_milliseconds();
-    u64::try_from(ms.max(0)).unwrap_or(0)
-}
-
-/// Milliseconds of the span `start..cut` that the interval `from..to` covers.
-fn overlap_ms(
-    start: DateTime<Utc>,
-    cut: DateTime<Utc>,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-) -> u64 {
-    let begin = start.max(from);
-    let end = cut.min(to);
-    if end > begin {
-        ms_between(begin, end)
-    } else {
-        0
-    }
-}
-
 /// Active time a run already spent, for a resumed or recovered run.
 ///
-/// A finished step counts from its start to its end, without the time its suspensions
-/// waited between creation and claim. A step that is still waiting, or that a crash
-/// interrupted in the middle of a wait, counts from its start to the creation of its
-/// latest suspension, again without earlier waits. A run timeout counts active time,
-/// not time spent waiting. Time spent between retries is not tracked.
+/// Every step that ran contributes the interval from its start to its end, or, for a
+/// step that is still waiting or was interrupted in the middle of a wait, to the
+/// creation of its latest suspension. The intervals its claimed suspensions waited
+/// between creation and claim are taken out. The remaining intervals of all steps are
+/// merged, so parallel branches count once, as the run's own active time. A run timeout
+/// counts active time, not time spent waiting; time spent between retries is not
+/// tracked.
 fn active_consumed(
     stored: &RunState,
     suspensions: &[ironpipe_core::store::Suspension],
 ) -> Duration {
-    let mut total: u64 = 0;
+    let mut intervals: Vec<(i64, i64)> = Vec::new();
     for step in &stored.steps {
         let Some(start) = step.started_at else {
             continue;
@@ -209,19 +189,47 @@ fn active_consumed(
                 latest
             }
         };
-        if cut <= start {
+        let start_ms = start.timestamp_millis();
+        let cut_ms = cut.timestamp_millis();
+        if cut_ms <= start_ms {
             continue;
         }
-        let span = ms_between(start, cut);
-        let waited: u64 = waits
+        let mut waited: Vec<(i64, i64)> = waits
             .iter()
             .filter_map(|suspension| {
-                suspension
-                    .claimed_at
-                    .map(|claimed| overlap_ms(start, cut, suspension.created_at, claimed))
+                let claimed = suspension.claimed_at?;
+                let from = suspension.created_at.timestamp_millis().max(start_ms);
+                let to = claimed.timestamp_millis().min(cut_ms);
+                (to > from).then_some((from, to))
             })
-            .sum();
-        total = total.saturating_add(span.saturating_sub(waited));
+            .collect();
+        waited.sort_unstable();
+        let mut cursor = start_ms;
+        for (from, to) in waited {
+            if from > cursor {
+                intervals.push((cursor, from));
+            }
+            cursor = cursor.max(to);
+        }
+        if cursor < cut_ms {
+            intervals.push((cursor, cut_ms));
+        }
+    }
+    intervals.sort_unstable();
+    let mut total: u64 = 0;
+    let mut merged: Option<(i64, i64)> = None;
+    for (from, to) in intervals {
+        match merged {
+            Some((begin, end)) if from <= end => merged = Some((begin, end.max(to))),
+            Some((begin, end)) => {
+                total = total.saturating_add(u64::try_from(end - begin).unwrap_or(0));
+                merged = Some((from, to));
+            }
+            None => merged = Some((from, to)),
+        }
+    }
+    if let Some((begin, end)) = merged {
+        total = total.saturating_add(u64::try_from(end - begin).unwrap_or(0));
     }
     Duration::from_millis(total)
 }
