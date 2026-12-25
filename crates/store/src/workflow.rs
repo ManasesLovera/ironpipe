@@ -293,11 +293,7 @@ impl WorkflowStore for SqliteStore {
         qb.push(" OFFSET ");
         qb.push_bind(i64::try_from(filter.offset).unwrap_or(i64::MAX));
 
-        let rows = qb
-            .build()
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
+        let rows = qb.build().fetch_all(&mut *tx).await.map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
 
         let workflows = rows
