@@ -141,14 +141,12 @@ impl PoolState {
                         let _ = job.reply.send(outcome);
                         continue;
                     }
-                    let deadline = Instant::now() + job.limits.time;
-                    let _ = job.started.send(deadline);
                     let outcome = execute_job(
                         job.kind,
                         &job.scope,
                         job.limits,
                         state.max_stack_size,
-                        deadline,
+                        job.started,
                         &job.stop,
                         &job.log_buffer,
                     );
@@ -442,57 +440,36 @@ fn execute_job(
     scope: &Scope,
     limits: ScriptLimits,
     max_stack_size: usize,
-    deadline: Instant,
+    started: oneshot::Sender<Instant>,
     stop: &Arc<StopFlag>,
     log_buffer: &LogBuffer,
 ) -> JobOutcome {
+    let sandbox = build_sandbox(limits, max_stack_size, started, scope, stop, log_buffer);
     match kind {
-        JobKind::Resolve { template } => JobOutcome::Resolve(eval_template_job(
-            &template,
-            scope,
-            limits,
-            max_stack_size,
-            deadline,
-            stop,
-            log_buffer,
-        )),
-        JobKind::Run { source } => JobOutcome::Run(eval_script_job(
-            &source,
-            scope,
-            limits,
-            max_stack_size,
-            deadline,
-            stop,
-            log_buffer,
-        )),
+        JobKind::Resolve { template } => {
+            JobOutcome::Resolve(sandbox.and_then(|(rt, ctx, deadline)| {
+                eval_template_job(
+                    &template, rt, ctx, scope, limits, deadline, stop, log_buffer,
+                )
+            }))
+        }
+        JobKind::Run { source } => JobOutcome::Run(sandbox.and_then(|(rt, ctx, deadline)| {
+            eval_script_job(&source, rt, ctx, scope, limits, deadline, stop, log_buffer)
+        })),
     }
 }
 
 fn build_sandbox(
     limits: ScriptLimits,
     max_stack_size: usize,
-    deadline: Instant,
+    started: oneshot::Sender<Instant>,
     scope: &Scope,
     stop: &Arc<StopFlag>,
     log_buffer: &LogBuffer,
-) -> Result<(Runtime, Context), ScriptError> {
+) -> Result<(Runtime, Context, Instant), ScriptError> {
     let rt = Runtime::new().map_err(|e| map_js_error(e, log_buffer.take()))?;
     rt.set_memory_limit(limits.memory_bytes);
     rt.set_max_stack_size(max_stack_size);
-
-    let stop_flag = Arc::clone(stop);
-    let cancel = scope.cancel.clone();
-    rt.set_interrupt_handler(Some(Box::new(move || {
-        if cancel.is_cancelled() {
-            stop_flag.set(StopReason::Cancelled);
-            return true;
-        }
-        if Instant::now() >= deadline {
-            stop_flag.set(StopReason::Timeout);
-            return true;
-        }
-        false
-    })));
 
     // Build a restricted context without module loader, std/os, or Performance.
     let ctx = Context::builder()
@@ -541,20 +518,36 @@ fn build_sandbox(
         return Err(err);
     }
 
-    Ok((rt, ctx))
+    let deadline = Instant::now() + limits.time;
+    let stop_flag = Arc::clone(stop);
+    let cancel = scope.cancel.clone();
+    rt.set_interrupt_handler(Some(Box::new(move || {
+        if cancel.is_cancelled() {
+            stop_flag.set(StopReason::Cancelled);
+            return true;
+        }
+        if Instant::now() >= deadline {
+            stop_flag.set(StopReason::Timeout);
+            return true;
+        }
+        false
+    })));
+    let _ = started.send(deadline);
+
+    Ok((rt, ctx, deadline))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn eval_script_job(
     source: &str,
+    rt: Runtime,
+    ctx: Context,
     scope: &Scope,
     limits: ScriptLimits,
-    max_stack_size: usize,
     deadline: Instant,
     stop: &Arc<StopFlag>,
     log_buffer: &LogBuffer,
 ) -> Result<ScriptOutput, ScriptError> {
-    let (rt, ctx) = build_sandbox(limits, max_stack_size, deadline, scope, stop, log_buffer)?;
-
     // Wrap user source so top-level `return` works and line numbers shift by exactly 1.
     let wrapped = format!("(function(){{\n{source}\n}})()");
     let mut options = EvalOptions::default();
@@ -608,16 +601,17 @@ fn eval_script_job(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn eval_template_job(
     template: &JsonValue,
+    rt: Runtime,
+    ctx: Context,
     scope: &Scope,
     limits: ScriptLimits,
-    max_stack_size: usize,
     deadline: Instant,
     stop: &Arc<StopFlag>,
     log_buffer: &LogBuffer,
 ) -> Result<JsonValue, ScriptError> {
-    let (rt, ctx) = build_sandbox(limits, max_stack_size, deadline, scope, stop, log_buffer)?;
     let mut guard = ConvertGuard::new(limits.output_bytes, deadline, &scope.cancel, stop);
 
     let result =
@@ -760,7 +754,7 @@ fn eval_expr<'js>(
 fn drain_jobs_and_unwrap<'js>(
     ctx: &Ctx<'js>,
     val: JsValue<'js>,
-    deadline: Instant,
+    _deadline: Instant,
     cancel: &tokio_util::sync::CancellationToken,
     stop: &Arc<StopFlag>,
     offset: SourceOffset,
@@ -773,16 +767,6 @@ fn drain_jobs_and_unwrap<'js>(
         return Err(ScriptError {
             kind: ScriptErrorKind::Cancelled,
             message: "Script was cancelled".to_owned(),
-            line: None,
-            column: None,
-            logs: log_buffer.take(),
-        });
-    }
-    if Instant::now() >= deadline {
-        stop.set(StopReason::Timeout);
-        return Err(ScriptError {
-            kind: ScriptErrorKind::Timeout,
-            message: "Script exceeded the time limit".to_owned(),
             line: None,
             column: None,
             logs: log_buffer.take(),
@@ -801,6 +785,27 @@ fn drain_jobs_and_unwrap<'js>(
             filename,
             log_buffer.take(),
         ));
+    }
+    match stop.get() {
+        StopReason::Timeout => {
+            return Err(ScriptError {
+                kind: ScriptErrorKind::Timeout,
+                message: "Script exceeded the time limit".to_owned(),
+                line: None,
+                column: None,
+                logs: log_buffer.take(),
+            });
+        }
+        StopReason::Cancelled => {
+            return Err(ScriptError {
+                kind: ScriptErrorKind::Cancelled,
+                message: "Script was cancelled".to_owned(),
+                line: None,
+                column: None,
+                logs: log_buffer.take(),
+            });
+        }
+        StopReason::None => {}
     }
 
     if val.type_of() == Type::Promise

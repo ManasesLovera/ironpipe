@@ -490,10 +490,10 @@ async fn infinite_loop_regex_and_promise_jobs_timeout_and_recover() {
         .unwrap_err();
     assert_eq!(err.kind, ScriptErrorKind::Timeout);
 
-    // Infinite promise microtask loop
+    // Infinite promise microtask loop (small loop body keeps allocations << 16 MiB before 250 ms)
     let err = eng
         .resolve(
-            &json!("{{ (() => { const loop = () => Promise.resolve().then(loop); loop(); return 1; })() }}"),
+            &json!("{{ (() => { const loop = () => { for (let i = 0; i < 10000; i++) {} return Promise.resolve().then(loop); }; return loop(); })() }}"),
             &scope,
         )
         .await

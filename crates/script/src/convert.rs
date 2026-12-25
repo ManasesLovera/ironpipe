@@ -177,7 +177,9 @@ fn js_to_json_inner<'js>(
     ancestors: &mut HashSet<Object<'js>>,
     depth: usize,
 ) -> Result<JsonValue, ScriptError> {
-    guard.check_alive()?;
+    if depth > 0 {
+        guard.check_alive()?;
+    }
     if depth > MAX_DEPTH {
         return Err(ScriptError::new(
             ScriptErrorKind::Runtime,
