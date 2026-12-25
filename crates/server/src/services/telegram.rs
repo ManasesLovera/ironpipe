@@ -5,18 +5,18 @@
 //! without a restart; unpublishing the last workflow that uses a credential stops its
 //! poller.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use ironpipe_core::{
-    CredentialId, CredentialResolver, EngineError, RunId, RunLauncher, RunMode, RunRequest, Secret,
-    VersionId, Workflow, WorkflowId, async_trait,
+    CredentialError, CredentialId, CredentialResolver, EngineError, RunId, RunLauncher, RunMode,
+    RunRequest, Secret, VersionId, Workflow, WorkflowId, async_trait,
     store::{Store, TriggerFilter, TriggerKind, WorkflowVersion},
 };
 use ironpipe_triggers::telegram::{
     BotApi, HandlerError, IncomingMessage, OffsetStore, Poller, TriggerFilters, UpdateHandler,
-    default_api_base,
+    bot_id_from_token, default_api_base,
 };
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -32,6 +32,8 @@ const API_BASE_SETTING: &str = "telegram.api_base";
 const OFFSET_SETTING_PREFIX: &str = "telegram.offset.";
 /// Delay before reloading triggers after a store failure.
 const RECONCILE_RETRY: Duration = Duration::from_secs(5);
+/// How often triggers and credentials are rechecked without a publish event.
+const RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Spawns the service's tasks. They must end when `shutdown` is cancelled.
 pub(crate) fn start(state: &AppState, tasks: &mut JoinSet<()>, shutdown: &CancellationToken) {
@@ -95,7 +97,7 @@ async fn run_manager(
                     }
                 }
             }
-            () = wait_for_retry(&state, retry) => {}
+            () = wait_for_next(&state, retry) => {}
         }
     }
     for (id, poller) in active {
@@ -103,13 +105,14 @@ async fn run_manager(
     }
 }
 
-async fn wait_for_retry(state: &AppState, retry: bool) {
-    if !retry {
-        std::future::pending::<()>().await;
-        return;
-    }
-    let delta = chrono::TimeDelta::from_std(RECONCILE_RETRY)
-        .unwrap_or_else(|_| chrono::TimeDelta::seconds(5));
+async fn wait_for_next(state: &AppState, retry: bool) {
+    let wait = if retry {
+        RECONCILE_RETRY
+    } else {
+        RECONCILE_INTERVAL
+    };
+    let delta =
+        chrono::TimeDelta::from_std(wait).unwrap_or_else(|_| chrono::TimeDelta::seconds(30));
     if let Some(deadline) = state.clock().now().checked_add_signed(delta) {
         state.clock().sleep_until(deadline).await;
     }
@@ -156,16 +159,32 @@ async fn reconcile(
     let base = load_api_base(state).await?;
     let grouped = load_targets(state).await?;
 
-    let mut desired: HashMap<CredentialId, (Arc<Vec<Target>>, Secret)> = HashMap::new();
+    let mut desired: HashMap<CredentialId, CredentialPlan> = HashMap::new();
+    let mut retrying: HashMap<CredentialId, Arc<Vec<Target>>> = HashMap::new();
     for (credential_id, targets) in grouped {
-        if let Some(token) = resolve_token(state, credential_id).await {
-            desired.insert(credential_id, (Arc::new(targets), token));
+        let targets = Arc::new(targets);
+        match resolve_token(state, credential_id).await {
+            Resolution::Ready { token, bot_id } => {
+                desired.insert(
+                    credential_id,
+                    CredentialPlan {
+                        targets,
+                        token,
+                        bot_id,
+                    },
+                );
+            }
+            Resolution::Retry => {
+                retrying.insert(credential_id, targets);
+            }
+            Resolution::Stop => {}
         }
     }
-
+    let desired_ids: BTreeSet<CredentialId> = desired.keys().copied().collect();
+    let retry_ids: BTreeSet<CredentialId> = retrying.keys().copied().collect();
     let remove: Vec<CredentialId> = active
         .keys()
-        .filter(|id| !desired.contains_key(id))
+        .filter(|id| should_remove_poller(id, &desired_ids, &retry_ids))
         .copied()
         .collect();
     for id in remove {
@@ -173,28 +192,33 @@ async fn reconcile(
             stop_poller(id, poller).await;
         }
     }
+    for (id, targets) in retrying {
+        if let Some(existing) = active.get(&id) {
+            existing.set_targets(targets);
+        }
+    }
 
-    for (credential_id, (targets, token)) in desired {
+    for (credential_id, plan) in desired {
         if let Some(existing) = active.get(&credential_id) {
-            if existing.token == token {
-                existing.set_targets(targets);
+            if existing.token == plan.token {
+                existing.set_targets(plan.targets);
                 continue;
             }
             if let Some(poller) = active.remove(&credential_id) {
                 stop_poller(credential_id, poller).await;
             }
         }
-        spawn_poller(
-            state,
-            shutdown,
-            &base,
-            credential_id,
-            targets,
-            token,
-            active,
-        );
+        spawn_poller(state, shutdown, &base, credential_id, plan, active);
     }
     Ok(())
+}
+
+fn should_remove_poller(
+    id: &CredentialId,
+    desired: &BTreeSet<CredentialId>,
+    retry: &BTreeSet<CredentialId>,
+) -> bool {
+    !desired.contains(id) && !retry.contains(id)
 }
 
 async fn load_api_base(state: &AppState) -> Result<String, String> {
@@ -293,17 +317,39 @@ async fn load_targets(state: &AppState) -> Result<HashMap<CredentialId, Vec<Targ
     Ok(grouped)
 }
 
-async fn resolve_token(state: &AppState, credential_id: CredentialId) -> Option<Secret> {
+enum Resolution {
+    Ready { token: Secret, bot_id: String },
+    Stop,
+    Retry,
+}
+
+async fn resolve_token(state: &AppState, credential_id: CredentialId) -> Resolution {
+    let resolver: &dyn CredentialResolver = state.secrets().as_ref();
+    resolve_token_with(resolver, credential_id).await
+}
+
+async fn resolve_token_with(
+    resolver: &dyn CredentialResolver,
+    credential_id: CredentialId,
+) -> Resolution {
     let id_text = credential_id.to_string();
-    let credential = match state.secrets().get(&id_text).await {
+    let credential = match resolver.get(&id_text).await {
         Ok(credential) => credential,
+        Err(error @ CredentialError::NotFound(_)) => {
+            tracing::warn!(
+                credential_id = %credential_id,
+                error = %error,
+                "The Telegram credential does not exist; its poller was stopped."
+            );
+            return Resolution::Stop;
+        }
         Err(error) => {
             tracing::warn!(
                 credential_id = %credential_id,
                 error = %error,
-                "Could not load the Telegram credential; its poller was not started."
+                "Could not load the Telegram credential; its poller is kept and retried."
             );
-            return None;
+            return Resolution::Retry;
         }
     };
     if credential.credential_type != "telegram" {
@@ -311,18 +357,30 @@ async fn resolve_token(state: &AppState, credential_id: CredentialId) -> Option<
             credential_id = %credential_id,
             "The credential used by a Telegram trigger is not a Telegram bot credential."
         );
-        return None;
+        return Resolution::Stop;
     }
-    match credential.field("token") {
-        Some(token) if !token.is_empty() => Some(Secret::new(token.to_owned())),
-        _ => {
-            tracing::warn!(
-                credential_id = %credential_id,
-                "The Telegram credential has no bot token."
-            );
-            None
-        }
-    }
+    let Some(token) = credential.field("token").filter(|token| !token.is_empty()) else {
+        tracing::warn!(
+            credential_id = %credential_id,
+            "The Telegram credential has no bot token."
+        );
+        return Resolution::Stop;
+    };
+    let token = Secret::new(token.to_owned());
+    let Some(bot_id) = bot_id_from_token(&token) else {
+        tracing::warn!(
+            credential_id = %credential_id,
+            "The Telegram credential's bot token is not valid."
+        );
+        return Resolution::Stop;
+    };
+    Resolution::Ready { token, bot_id }
+}
+
+struct CredentialPlan {
+    targets: Arc<Vec<Target>>,
+    token: Secret,
+    bot_id: String,
 }
 
 fn spawn_poller(
@@ -330,10 +388,14 @@ fn spawn_poller(
     shutdown: &CancellationToken,
     base: &str,
     credential_id: CredentialId,
-    targets: Arc<Vec<Target>>,
-    token: Secret,
+    plan: CredentialPlan,
     active: &mut HashMap<CredentialId, ActivePoller>,
 ) {
+    let CredentialPlan {
+        targets,
+        token,
+        bot_id,
+    } = plan;
     let api = match BotApi::new(base, token.clone(), state.http().clone()) {
         Ok(api) => api,
         Err(error) => {
@@ -349,6 +411,7 @@ fn spawn_poller(
     let handler = Arc::new(TelegramHandler {
         state: state.clone(),
         credential_id,
+        bot_id,
         targets: Arc::clone(&shared),
     });
     let offsets = Arc::new(SettingsOffsets {
@@ -378,6 +441,7 @@ fn spawn_poller(
 struct TelegramHandler {
     state: AppState,
     credential_id: CredentialId,
+    bot_id: String,
     targets: Arc<RwLock<Arc<Vec<Target>>>>,
 }
 
@@ -403,8 +467,12 @@ impl UpdateHandler for TelegramHandler {
                 continue;
             }
             let dedupe_key = format!(
-                "telegram:{}:{}:{}:{}",
-                self.credential_id, message.update_id, target.workflow_id, target.node_id
+                "telegram:{}:{}:{}:{}:{}",
+                self.bot_id,
+                self.credential_id,
+                message.update_id,
+                target.workflow_id,
+                target.node_id
             );
             let request = RunRequest {
                 run_id: RunId::new(),
@@ -456,14 +524,14 @@ struct SettingsOffsets {
     store: Arc<dyn Store>,
 }
 
-fn offset_key(credential_id: &str) -> String {
-    format!("{OFFSET_SETTING_PREFIX}{credential_id}")
+fn offset_key(credential_id: &str, bot_id: &str) -> String {
+    format!("{OFFSET_SETTING_PREFIX}{credential_id}.{bot_id}")
 }
 
 #[async_trait]
 impl OffsetStore for SettingsOffsets {
-    async fn load(&self, credential_id: &str) -> Result<Option<i64>, String> {
-        let key = offset_key(credential_id);
+    async fn load(&self, credential_id: &str, bot_id: &str) -> Result<Option<i64>, String> {
+        let key = offset_key(credential_id, bot_id);
         match self
             .store
             .get_setting(&key)
@@ -478,10 +546,107 @@ impl OffsetStore for SettingsOffsets {
         }
     }
 
-    async fn save(&self, credential_id: &str, offset: i64) -> Result<(), String> {
+    async fn save(&self, credential_id: &str, bot_id: &str, offset: i64) -> Result<(), String> {
         self.store
-            .set_settings(BTreeMap::from([(offset_key(credential_id), json!(offset))]))
+            .set_settings(BTreeMap::from([(
+                offset_key(credential_id, bot_id),
+                json!(offset),
+            )]))
             .await
             .map_err(|error| format!("The Telegram update position could not be saved: {error}"))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use ironpipe_core::{
+        Credential, CredentialError, CredentialId, CredentialResolver, Secret, async_trait,
+    };
+
+    use super::*;
+
+    struct FakeResolver(Result<Credential, CredentialError>);
+
+    #[async_trait]
+    impl CredentialResolver for FakeResolver {
+        async fn get(&self, _id: &str) -> Result<Credential, CredentialError> {
+            self.0.clone()
+        }
+    }
+
+    fn credential(kind: &str, token: Option<&str>) -> Credential {
+        let mut fields = BTreeMap::new();
+        if let Some(token) = token {
+            fields.insert("token".to_owned(), Secret::new(token));
+        }
+        Credential {
+            id: CredentialId::new(),
+            name: "Bot".into(),
+            credential_type: kind.into(),
+            fields,
+        }
+    }
+
+    #[tokio::test]
+    async fn credential_errors_are_classified() {
+        let id = CredentialId::new();
+        let missing = FakeResolver(Err(CredentialError::NotFound(id.to_string())));
+        assert!(matches!(
+            resolve_token_with(&missing, id).await,
+            Resolution::Stop
+        ));
+        for error in [
+            CredentialError::Unavailable("db down".into()),
+            CredentialError::Decrypt,
+        ] {
+            let resolver = FakeResolver(Err(error));
+            assert!(matches!(
+                resolve_token_with(&resolver, id).await,
+                Resolution::Retry
+            ));
+        }
+        let wrong_type = FakeResolver(Ok(credential("bearer", Some("123456:secret"))));
+        assert!(matches!(
+            resolve_token_with(&wrong_type, id).await,
+            Resolution::Stop
+        ));
+        let no_token = FakeResolver(Ok(credential("telegram", None)));
+        assert!(matches!(
+            resolve_token_with(&no_token, id).await,
+            Resolution::Stop
+        ));
+        let bad_token = FakeResolver(Ok(credential("telegram", Some("not-a-token"))));
+        assert!(matches!(
+            resolve_token_with(&bad_token, id).await,
+            Resolution::Stop
+        ));
+        let ready = FakeResolver(Ok(credential("telegram", Some("123456:rotated_secret"))));
+        match resolve_token_with(&ready, id).await {
+            Resolution::Ready { token, bot_id } => {
+                assert_eq!(token.expose(), "123456:rotated_secret");
+                assert_eq!(bot_id, "123456");
+            }
+            other => panic!(
+                "expected ready, got {other:?}",
+                other = match other {
+                    Resolution::Stop => "stop",
+                    Resolution::Retry => "retry",
+                    Resolution::Ready { .. } => "ready",
+                }
+            ),
+        }
+    }
+
+    #[test]
+    fn temporary_credential_failures_keep_existing_pollers() {
+        let id = CredentialId::new();
+        let other = CredentialId::new();
+        let desired = BTreeSet::from([other]);
+        let retry = BTreeSet::from([id]);
+        assert!(!should_remove_poller(&id, &desired, &retry));
+        assert!(!should_remove_poller(&other, &desired, &retry));
+        let gone = CredentialId::new();
+        assert!(should_remove_poller(&gone, &desired, &retry));
     }
 }

@@ -119,6 +119,32 @@ impl TestApp {
         response.json["id"].as_str().unwrap().to_owned()
     }
 
+    pub async fn update_bot_credential(&self, cookie: &str, id: &str, token: &str) {
+        let response = self
+            .call(Method::PUT, &format!("/api/credentials/{id}"))
+            .session(cookie)
+            .json(json!({
+                "name": "Bot",
+                "type": "telegram",
+                "data": { "token": token }
+            }))
+            .send()
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.text);
+    }
+
+    pub async fn delete_bot_credential(&self, cookie: &str, id: &str) {
+        let response = self
+            .call(
+                Method::DELETE,
+                &format!("/api/credentials/{id}?confirm=true"),
+            )
+            .session(cookie)
+            .send()
+            .await;
+        assert_eq!(response.status, StatusCode::NO_CONTENT, "{}", response.text);
+    }
+
     pub async fn create_workflow(&self, cookie: &str, draft: Value) -> String {
         let response = self
             .call(Method::POST, "/api/workflows")

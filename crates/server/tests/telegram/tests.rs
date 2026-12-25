@@ -27,9 +27,15 @@ async fn pump_runs(app: &TestApp, clock: &FakeClock, count: usize) {
     panic!("runs did not reach {count} while the clock moved forward");
 }
 
-async fn pump_offset(app: &TestApp, clock: &FakeClock, credential_id: &str, expected: i64) {
+async fn pump_offset(
+    app: &TestApp,
+    clock: &FakeClock,
+    credential_id: &str,
+    bot_id: &str,
+    expected: i64,
+) {
     for _ in 0..500 {
-        if offset(app, credential_id).await == Some(expected) {
+        if offset(app, credential_id, bot_id).await == Some(expected) {
             return;
         }
         advance_and_yield(clock).await;
@@ -37,8 +43,8 @@ async fn pump_offset(app: &TestApp, clock: &FakeClock, credential_id: &str, expe
     panic!("the saved offset did not reach {expected} while the clock moved forward");
 }
 
-async fn offset(app: &TestApp, credential_id: &str) -> Option<i64> {
-    app.get_setting(&format!("telegram.offset.{credential_id}"))
+async fn offset(app: &TestApp, credential_id: &str, bot_id: &str) -> Option<i64> {
+    app.get_setting(&format!("telegram.offset.{credential_id}.{bot_id}"))
         .await
         .and_then(|value| value.as_i64())
 }
@@ -84,7 +90,7 @@ async fn one_poller_delivers_every_matching_workflow_with_a_stable_session() {
     let running = run_server(app.state.clone()).await;
 
     pump_runs(&app, &app.clock, 2).await;
-    pump_offset(&app, &app.clock, &credential, 101).await;
+    pump_offset(&app, &app.clock, &credential, "100001", 101).await;
     wait_calls(&mock, token, 2).await;
 
     let runs = app.runs().await;
@@ -122,7 +128,7 @@ async fn one_poller_delivers_every_matching_workflow_with_a_stable_session() {
     // command filter.
     mock.push_updates(token, vec![update(101, 10, "hello")]);
     pump_runs(&app, &app.clock, 3).await;
-    pump_offset(&app, &app.clock, &credential, 102).await;
+    pump_offset(&app, &app.clock, &credential, "100001", 102).await;
     let runs = app.runs().await;
     assert_eq!(runs.len(), 3);
     let latest = runs
@@ -167,7 +173,7 @@ async fn duplicate_updates_do_not_start_duplicate_runs() {
     wait_calls(&mock, token, 3).await;
     let runs = app.runs().await;
     assert_eq!(runs.len(), 1, "{runs:?}");
-    assert_eq!(offset(&app, &credential).await, Some(101));
+    assert_eq!(offset(&app, &credential, "100002").await, Some(101));
     let calls = mock.calls(token);
     assert_eq!(calls[0].offset, None);
     assert_eq!(calls[1].offset, Some(101));
@@ -195,7 +201,7 @@ async fn restart_resumes_from_the_saved_offset_and_ignores_redelivery() {
 
     let running = run_server(app.state.clone()).await;
     pump_runs(&app, &app.clock, 1).await;
-    pump_offset(&app, &app.clock, &credential, 201).await;
+    pump_offset(&app, &app.clock, &credential, "100003", 201).await;
     running.stop().await;
     let before = mock.calls(token).len();
     assert!(
@@ -212,12 +218,12 @@ async fn restart_resumes_from_the_saved_offset_and_ignores_redelivery() {
     let calls = mock.calls(token);
     assert_eq!(calls[before].offset, Some(201), "{calls:?}");
     assert_eq!(app.runs().await.len(), 1);
-    assert_eq!(offset(&app, &credential).await, Some(201));
+    assert_eq!(offset(&app, &credential, "100003").await, Some(201));
 
     // New messages continue from the resumed position.
     mock.push_updates(token, vec![update(201, 5, "/start")]);
     pump_runs(&app, &app.clock, 2).await;
-    pump_offset(&app, &app.clock, &credential, 202).await;
+    pump_offset(&app, &app.clock, &credential, "100003", 202).await;
     let runs = app.runs().await;
     assert_eq!(runs.len(), 2);
     for run in &runs {
@@ -269,7 +275,7 @@ async fn rate_limits_wait_before_retrying() {
 
     app.clock.advance(Duration::from_secs(5));
     pump_runs(&app, &app.clock, 1).await;
-    pump_offset(&app, &app.clock, &credential, 301).await;
+    pump_offset(&app, &app.clock, &credential, "100004", 301).await;
     let calls = mock.calls(token);
     assert_eq!(calls[1].offset, None, "{calls:?}");
     assert_eq!(app.runs().await[0].trigger_node, "bot");
@@ -306,7 +312,18 @@ async fn wrong_tokens_log_a_clear_error_without_the_token() {
     assert!(!text.contains(token), "the token leaked into logs:\n{text}");
     assert!(!text.contains("bot100005"), "a request URL leaked:\n{text}");
     assert!(app.runs().await.is_empty());
-    assert_eq!(offset(&app, &credential).await, None);
+    assert_eq!(offset(&app, &credential, "100005").await, None);
+
+    // After the increasing delay the poller recovers on its own.
+    mock.push_updates(token, vec![update(10, 10, "hi")]);
+    tokio::task::yield_now().await;
+    assert_eq!(mock.calls(token).len(), 1);
+    app.clock.advance(Duration::from_secs(1));
+    pump_runs(&app, &app.clock, 1).await;
+    pump_offset(&app, &app.clock, &credential, "100005", 11).await;
+    assert!(mock.calls(token).len() >= 2);
+    assert_eq!(app.runs().await.len(), 1);
+    assert!(!logs.text().contains(token));
     running.stop().await;
 }
 
@@ -372,6 +389,20 @@ async fn webhook_and_second_poller_conflicts_are_explained() {
     assert!(!text.contains("bot100006"), "{text}");
     assert!(!text.contains("bot100007"), "{text}");
     assert!(app.runs().await.is_empty());
+
+    // Both pollers wait, retry, and deliver once the conflict is gone.
+    mock.push_updates(webhook_token, vec![update(600, 10, "hook")]);
+    mock.push_updates(poller_token, vec![update(700, 10, "poll")]);
+    tokio::task::yield_now().await;
+    assert_eq!(mock.calls(webhook_token).len(), 1);
+    assert_eq!(mock.calls(poller_token).len(), 1);
+    app.clock.advance(Duration::from_secs(1));
+    pump_runs(&app, &app.clock, 2).await;
+    pump_offset(&app, &app.clock, &webhook_credential, "100006", 601).await;
+    pump_offset(&app, &app.clock, &poller_credential, "100007", 701).await;
+    assert_eq!(app.runs().await.len(), 2);
+    assert!(!logs.text().contains(webhook_token));
+    assert!(!logs.text().contains(poller_token));
     running.stop().await;
 }
 
@@ -476,5 +507,147 @@ async fn archived_workflows_also_stop_receiving_messages() {
     assert_eq!(mock.calls(token).len(), calls);
     assert!(app.runs().await.is_empty());
     assert!(!logs.text().contains(token));
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn credential_token_edit_rotates_the_poller_and_keeps_the_bot_offset() {
+    let logs = logs();
+    let app = TestApp::new().await;
+    let cookie = app.setup().await;
+    let mock = MockTelegram::start().await;
+    app.set_setting("telegram.api_base", json!(mock.uri()))
+        .await;
+    let old_token = "100010:SECRET_old";
+    let new_token = "100010:SECRET_new";
+    mock.add_bot(old_token);
+    mock.add_bot(new_token);
+    mock.push_updates(old_token, vec![update(10, 5, "first")]);
+    let credential = app.create_bot_credential(&cookie, old_token).await;
+    let workflow = app
+        .create_workflow(&cookie, trigger_workflow("Chat", &credential, "", ""))
+        .await;
+    app.publish(&cookie, &workflow, "v1").await;
+    let running = run_server(app.state.clone()).await;
+    pump_runs(&app, &app.clock, 1).await;
+    pump_offset(&app, &app.clock, &credential, "100010", 11).await;
+
+    app.update_bot_credential(&cookie, &credential, new_token)
+        .await;
+    mock.push_updates(new_token, vec![update(11, 5, "second")]);
+    app.clock.advance(Duration::from_secs(30));
+    pump_runs(&app, &app.clock, 2).await;
+    pump_offset(&app, &app.clock, &credential, "100010", 12).await;
+
+    let new_calls = mock.calls(new_token);
+    assert_eq!(
+        new_calls[0].offset,
+        Some(11),
+        "the rotated token must keep the same bot's offset: {new_calls:?}"
+    );
+    let old_calls = mock.calls(old_token).len();
+    for _ in 0..5 {
+        app.clock.advance(Duration::from_millis(200));
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+    assert_eq!(
+        mock.calls(old_token).len(),
+        old_calls,
+        "the old token kept polling after the credential edit"
+    );
+    let runs = app.runs().await;
+    assert_eq!(runs.len(), 2);
+    for run in &runs {
+        let state = app.store.load_run(run.id).await.unwrap().unwrap();
+        assert_eq!(state.run.run.input[0].json["session"], "telegram:5");
+    }
+    assert!(!logs.text().contains(old_token));
+    assert!(!logs.text().contains(new_token));
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn deleted_credentials_stop_their_pollers_on_the_next_reconcile() {
+    let logs = logs();
+    let app = TestApp::new().await;
+    let cookie = app.setup().await;
+    let mock = MockTelegram::start().await;
+    app.set_setting("telegram.api_base", json!(mock.uri()))
+        .await;
+    let token = "100011:SECRET_delete";
+    mock.add_bot(token);
+    let credential = app.create_bot_credential(&cookie, token).await;
+    let workflow = app
+        .create_workflow(&cookie, trigger_workflow("Chat", &credential, "", ""))
+        .await;
+    app.publish(&cookie, &workflow, "v1").await;
+    let running = run_server(app.state.clone()).await;
+    wait_calls(&mock, token, 1).await;
+
+    app.delete_bot_credential(&cookie, &credential).await;
+    app.clock.advance(Duration::from_secs(30));
+    logs.wait_for("does not exist; its poller was stopped")
+        .await;
+    logs.wait_for(&credential).await;
+    let calls = mock.calls(token).len();
+    mock.push_updates(token, vec![update(20, 5, "hi")]);
+    for _ in 0..10 {
+        app.clock.advance(Duration::from_millis(200));
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+    }
+    assert_eq!(
+        mock.calls(token).len(),
+        calls,
+        "the deleted credential kept polling"
+    );
+    assert!(app.runs().await.is_empty());
+    assert!(!logs.text().contains(token));
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn switching_a_credential_to_another_bot_resets_offset_and_dedupe() {
+    let logs = logs();
+    let app = TestApp::new().await;
+    let cookie = app.setup().await;
+    let mock = MockTelegram::start().await;
+    app.set_setting("telegram.api_base", json!(mock.uri()))
+        .await;
+    let first_token = "200001:SECRET_bot1";
+    let second_token = "200002:SECRET_bot2";
+    mock.add_bot(first_token);
+    mock.add_bot(second_token);
+    mock.push_updates(first_token, vec![update(50, 10, "one")]);
+    let credential = app.create_bot_credential(&cookie, first_token).await;
+    let workflow = app
+        .create_workflow(&cookie, trigger_workflow("Chat", &credential, "", ""))
+        .await;
+    app.publish(&cookie, &workflow, "v1").await;
+    let running = run_server(app.state.clone()).await;
+    pump_runs(&app, &app.clock, 1).await;
+    pump_offset(&app, &app.clock, &credential, "200001", 51).await;
+
+    app.update_bot_credential(&cookie, &credential, second_token)
+        .await;
+    // The new bot may use any update IDs, including one equal to the old bot's.
+    mock.push_updates(second_token, vec![update(50, 10, "two")]);
+    app.clock.advance(Duration::from_secs(30));
+    pump_runs(&app, &app.clock, 2).await;
+    pump_offset(&app, &app.clock, &credential, "200002", 51).await;
+
+    let calls = mock.calls(second_token);
+    assert_eq!(
+        calls[0].offset, None,
+        "the new bot must start without the old bot's offset: {calls:?}"
+    );
+    assert_eq!(app.runs().await.len(), 2);
+    assert_eq!(offset(&app, &credential, "200001").await, Some(51));
+    assert_eq!(offset(&app, &credential, "200002").await, Some(51));
+    assert!(!logs.text().contains(first_token));
+    assert!(!logs.text().contains(second_token));
     running.stop().await;
 }
