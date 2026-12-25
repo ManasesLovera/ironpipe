@@ -2,6 +2,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Providers } from "@/components/app/Providers";
 import { createAppRouter } from "@/router";
 
 function routerAt(path: string) {
@@ -28,7 +29,11 @@ describe("routes", () => {
   });
 
   it("renders a page inside the app", async () => {
-    render(<RouterProvider router={routerAt("/")} />);
+    render(
+      <Providers>
+        <RouterProvider router={routerAt("/")} />
+      </Providers>,
+    );
 
     expect(await screen.findByRole("main")).toBeInTheDocument();
   });
