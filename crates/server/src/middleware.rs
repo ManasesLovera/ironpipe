@@ -107,23 +107,36 @@ pub(crate) fn check_origin(
     } else {
         Err(ApiError::forbidden(
             "origin_mismatch",
-            "Requests from other origins are not allowed.",
+            format!(
+                "Requests from other origins are not allowed. Open ironpipe at {} or set IRONPIPE_PUBLIC_URL to the address you use.",
+                config.public_url.as_str()
+            ),
         ))
     }
 }
 
+fn is_loopback_host(host: Option<&str>) -> bool {
+    matches!(host, Some("localhost" | "127.0.0.1" | "[::1]"))
+}
+
 /// Whether an `Origin` header value names the same origin as `public_url`.
+///
+/// `localhost`, `127.0.0.1`, and `[::1]` are treated as the same host when the
+/// scheme and port match, so opening the local default server at either loopback
+/// name works without loosening checks for real hosts.
 pub(crate) fn same_origin(public_url: &Url, origin: &str) -> bool {
     let Ok(parsed) = Url::parse(origin) else {
         return false;
     };
+    let same_host = parsed.host_str() == public_url.host_str()
+        || (is_loopback_host(parsed.host_str()) && is_loopback_host(public_url.host_str()));
     parsed.username().is_empty()
         && parsed.password().is_none()
         && parsed.path() == "/"
         && parsed.query().is_none()
         && parsed.fragment().is_none()
         && parsed.scheme() == public_url.scheme()
-        && parsed.host_str() == public_url.host_str()
+        && same_host
         && parsed.port_or_known_default() == public_url.port_or_known_default()
 }
 
@@ -253,6 +266,11 @@ mod tests {
 
         let local = Url::parse("http://localhost:7878").unwrap();
         assert!(same_origin(&local, "http://localhost:7878"));
+        assert!(same_origin(&local, "http://127.0.0.1:7878"));
+        assert!(same_origin(&local, "http://[::1]:7878"));
         assert!(!same_origin(&local, "http://localhost:7879"));
+        assert!(!same_origin(&local, "https://127.0.0.1:7878"));
+        let public_loopback = Url::parse("http://127.0.0.1:7878").unwrap();
+        assert!(same_origin(&public_loopback, "http://localhost:7878"));
     }
 }

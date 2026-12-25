@@ -37,6 +37,8 @@ jobs:
       - run: just check
 
   fuzz:
+    # Run on main pushes to keep pull request checks fast.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
