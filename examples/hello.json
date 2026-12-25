@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "name": "Hello",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 30000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger.manual",
+      "type_version": 1,
+      "name": "Manual trigger",
+      "position": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "greet",
+      "type": "logic.set",
+      "type_version": 1,
+      "name": "Add greeting",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "mode": "add_replace",
+        "fields": [
+          {
+            "path": "greeting",
+            "type": "string",
+            "value": "Hello, {{ $json.name }}!"
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "from": "start", "output": "main", "to": "greet", "input": "main" }
+  ]
+}
