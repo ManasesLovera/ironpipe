@@ -62,7 +62,7 @@ async fn settings_start_from_the_config_and_round_trip() {
     .await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
     assert_eq!(
-        saved.json,
+        without_settings_info(saved.json.clone()),
         json!({
             "timezone": "America/Santo_Domingo",
             "run_retention_days": 7,
@@ -74,7 +74,7 @@ async fn settings_start_from_the_config_and_round_trip() {
 
     let read = get_settings(&app, &cookie).await;
     assert_eq!(
-        read.json,
+        without_settings_info(read.json.clone()),
         json!({
             "timezone": "America/Santo_Domingo",
             "run_retention_days": 7,
