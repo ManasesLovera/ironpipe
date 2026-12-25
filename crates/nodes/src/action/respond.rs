@@ -235,6 +235,13 @@ fn validate_redirect(raw: &str) -> Result<String, NodeError> {
             "The redirect address contains characters that cannot be sent.",
         ));
     }
+    // Browsers treat `\` like `/` in URLs, so `/\evil.com` would leave the site
+    // just like `//evil.com`. Refuse backslashes everywhere in redirect targets.
+    if trimmed.contains('\\') {
+        return Err(invalid_params(
+            "The redirect address must not contain backslashes. Use one / for a path on this site.",
+        ));
+    }
     if trimmed.starts_with('/') {
         if trimmed.starts_with("//") {
             return Err(invalid_params(
@@ -725,6 +732,25 @@ mod tests {
                 "http:// or https://",
             ),
             (
+                json!({ "body_type": "redirect", "redirect_url": "//evil.example" }),
+                "one /",
+            ),
+            (
+                json!({ "body_type": "redirect", "redirect_url": "/\\evil.example" }),
+                "backslash",
+            ),
+            (
+                json!({ "body_type": "redirect", "redirect_url": "/\\\\evil.example" }),
+                "backslash",
+            ),
+            (
+                json!({
+                    "body_type": "redirect",
+                    "redirect_url": "https://example.com\\@evil.example"
+                }),
+                "backslash",
+            ),
+            (
                 json!({ "headers": [{ "name": "Bad Header", "value": "x" }] }),
                 "header name",
             ),
@@ -742,6 +768,31 @@ mod tests {
                 error.message
             );
             assert!(ctx.responses().is_empty());
+        }
+    }
+
+    #[test]
+    fn redirect_validation_rejects_protocol_relative_and_backslash_targets() {
+        let node = node();
+        for url in ["//evil.example", "/\\evil.example", "/\\\\evil.example"] {
+            let issues = node.validate(&json!({
+                "body_type": "redirect",
+                "redirect_url": url,
+            }));
+            assert!(
+                issues.iter().any(|issue| issue.path == "redirect_url"),
+                "{url}: {issues:?}"
+            );
+        }
+        for url in ["/thanks", "https://example.com/ok"] {
+            assert!(
+                node.validate(&json!({
+                    "body_type": "redirect",
+                    "redirect_url": url,
+                }))
+                .is_empty(),
+                "{url} should be allowed"
+            );
         }
     }
 
