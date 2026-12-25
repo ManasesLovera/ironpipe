@@ -24,6 +24,12 @@ const MAX_BUTTONS: usize = 100;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 /// How long one Bot API request may take.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How many times one chunk is retried after Telegram asks to wait.
+const MAX_RATE_LIMIT_RETRIES: u32 = 5;
+/// Longest wait honoured from Telegram's `retry_after`.
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
+/// Wait used when a rate-limit answer has no `retry_after`.
+const DEFAULT_RETRY_WAIT: Duration = Duration::from_secs(1);
 /// Longest diagnostic text kept in an error.
 const MAX_DIAGNOSTIC_CHARS: usize = 300;
 
@@ -342,8 +348,29 @@ fn parse_params(params: &Value) -> Result<ParsedMessage, NodeError> {
     })
 }
 
-/// Splits text into chunks of at most `limit` UTF-16 code units without breaking a
-/// character. Prefers a newline, then other whitespace, and never drops characters.
+fn formatted_too_long() -> NodeError {
+    NodeError::new(
+        "telegram_message_too_long",
+        format!(
+            "Formatted Telegram messages can be at most {MAX_MESSAGE_UNITS} characters and \
+             cannot be split safely. Shorten the message or choose plain text so it can be sent \
+             in several parts."
+        ),
+    )
+}
+
+fn formatted_message_in_validate(object: &Map<String, Value>) -> bool {
+    let parsed = match object.get("parse_mode") {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(raw)) if raw.contains("{{") => return false,
+        Some(Value::String(raw)) => parse_mode_name(raw).ok(),
+        Some(_) => None,
+    };
+    matches!(parsed, Some(Some(_)))
+}
+
+/// Splits plain text into chunks of at most `limit` UTF-16 code units without breaking a
+/// character. Prefers a newline, then other whitespace, and never sends a blank chunk.
 fn split_message(text: &str, limit: usize) -> Vec<String> {
     if text.is_empty() {
         return Vec::new();
@@ -385,7 +412,10 @@ fn split_message(text: &str, limit: usize) -> Vec<String> {
         } else {
             end
         };
-        chunks.push(remaining[..split_at].to_owned());
+        let chunk = &remaining[..split_at];
+        if !chunk.trim().is_empty() {
+            chunks.push(chunk.to_owned());
+        }
         remaining = &remaining[split_at..];
     }
     chunks
@@ -574,6 +604,60 @@ async fn send_message(
     }
 }
 
+fn retry_wait(retry_after: Option<Duration>) -> Duration {
+    retry_after
+        .unwrap_or(DEFAULT_RETRY_WAIT)
+        .min(MAX_RETRY_WAIT)
+}
+
+async fn wait_for_retry(delay: Duration, cancel: &CancellationToken) -> bool {
+    if cancel.is_cancelled() {
+        return false;
+    }
+    if delay.is_zero() {
+        tokio::task::yield_now().await;
+        return !cancel.is_cancelled();
+    }
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(delay) => true,
+    }
+}
+
+async fn send_chunk_with_retry(
+    http: &reqwest::Client,
+    base: &Url,
+    token: &Secret,
+    body: &Value,
+    cancel: &CancellationToken,
+) -> Result<i64, NodeError> {
+    let mut retries = 0u32;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(NodeError::new(
+                "cancelled",
+                "The Telegram message was cancelled.",
+            ));
+        }
+        match send_message(http, base, token, body, cancel).await {
+            Ok(message_id) => return Ok(message_id),
+            Err(error)
+                if error.code == "telegram_rate_limited" && retries < MAX_RATE_LIMIT_RETRIES =>
+            {
+                retries += 1;
+                if !wait_for_retry(retry_wait(error.retry_after), cancel).await {
+                    return Err(NodeError::new(
+                        "cancelled",
+                        "The Telegram message was cancelled.",
+                    ));
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn interpret_send_answer(status: u16, bytes: &[u8], token: &str) -> Result<i64, NodeError> {
     let parsed: Option<Value> = serde_json::from_slice(bytes).ok();
     let ok = parsed
@@ -689,6 +773,19 @@ impl Node for TelegramNode {
             }
             Some(_) => issues.push(ParamIssue::new("text", "The message text must be text.")),
         }
+        if formatted_message_in_validate(object)
+            && let Some(Value::String(text)) = object.get("text")
+            && !text.contains("{{")
+            && text.encode_utf16().count() > MAX_MESSAGE_UNITS
+        {
+            issues.push(ParamIssue::new(
+                "text",
+                format!(
+                    "Formatted messages can be at most {MAX_MESSAGE_UNITS} characters. \
+                     Shorten the message or choose plain text so it can be split."
+                ),
+            ));
+        }
         match object.get("parse_mode") {
             None | Some(Value::Null) => {}
             Some(Value::String(raw)) if raw.contains("{{") => {}
@@ -784,6 +881,7 @@ impl Node for TelegramNode {
         let base = parse_base_url(&self.base_url)?;
         let mut tokens: HashMap<String, Secret> = HashMap::new();
         let mut output = Vec::with_capacity(items.len());
+        let mut sent_ids: Vec<i64> = Vec::new();
         for index in 0..items.len() {
             if ctx.cancelled().is_cancelled() {
                 return Err(NodeError::new(
@@ -793,8 +891,15 @@ impl Node for TelegramNode {
             }
             let params = ctx.params(index).await?;
             let parsed = parse_params(&params)?;
+            if parsed.parse_mode.is_some() && parsed.text.encode_utf16().count() > MAX_MESSAGE_UNITS
+            {
+                return Err(formatted_too_long());
+            }
             let token = token_for(ctx, &parsed.credential_id, &mut tokens).await?;
             let chunks = split_message(&parsed.text, MAX_MESSAGE_UNITS);
+            if chunks.is_empty() {
+                return Err(invalid_params("Enter the message text."));
+            }
             let mut message_ids = Vec::with_capacity(chunks.len());
             for (chunk_index, chunk) in chunks.iter().enumerate() {
                 let mut body = Map::new();
@@ -816,7 +921,7 @@ impl Node for TelegramNode {
                         .collect();
                     body.insert("reply_markup".into(), json!({ "inline_keyboard": rows }));
                 }
-                match send_message(
+                match send_chunk_with_retry(
                     ctx.http(),
                     &base,
                     &token,
@@ -825,26 +930,25 @@ impl Node for TelegramNode {
                 )
                 .await
                 {
-                    Ok(message_id) => message_ids.push(message_id),
+                    Ok(message_id) => {
+                        message_ids.push(message_id);
+                        sent_ids.push(message_id);
+                    }
                     Err(error) => {
-                        if message_ids.is_empty() {
+                        if sent_ids.is_empty() {
                             return Err(error);
                         }
-                        let sent = message_ids.len();
-                        let total = chunks.len();
+                        let sent = sent_ids.clone();
                         return Err(NodeError::new(
                             error.code,
                             format!(
-                                "{} {sent} of {total} message parts were already sent, so the \
-                                 step is not retried automatically. Check the chat before trying \
-                                 again.",
-                                error.message
+                                "{} {} message(s) were already sent, so the step is not retried \
+                                 automatically. Check the chat before trying again.",
+                                error.message,
+                                sent.len()
                             ),
                         )
-                        .with_details(json!({
-                            "sent_message_ids": message_ids,
-                            "parts": total,
-                        })));
+                        .with_details(json!({ "sent_message_ids": sent })));
                     }
                 }
             }
@@ -865,7 +969,10 @@ pub(crate) fn register(registry: &mut NodeRegistry) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use std::sync::Arc;
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex},
+    };
 
     use ironpipe_core::{Credential, CredentialId};
     use serde_json::json;
@@ -931,6 +1038,46 @@ mod tests {
 
     fn base_params(chat: &str, text: &str) -> Value {
         json!({ "chat_id": chat, "text": text, "parse_mode": "none" })
+    }
+
+    fn ok_body(message_id: i64) -> (u16, Value) {
+        (
+            200,
+            json!({ "ok": true, "result": { "message_id": message_id } }),
+        )
+    }
+
+    async fn mount_scripted(server: &MockServer, responses: Vec<(u16, Value)>) {
+        struct Scripted {
+            queue: Arc<Mutex<VecDeque<(u16, Value)>>>,
+        }
+        impl wiremock::Respond for Scripted {
+            fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
+                let next = self
+                    .queue
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .unwrap_or_else(|| ok_body(99));
+                ResponseTemplate::new(next.0).set_body_json(next.1)
+            }
+        }
+        Mock::given(method("POST"))
+            .and(path(format!("/bot{TOKEN}/sendMessage")))
+            .respond_with(Scripted {
+                queue: Arc::new(Mutex::new(VecDeque::from(responses))),
+            })
+            .mount(server)
+            .await;
+    }
+
+    async fn sent_texts(server: &MockServer) -> Vec<String> {
+        let mut texts = Vec::new();
+        for request in server.received_requests().await.unwrap() {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            texts.push(body["text"].as_str().unwrap().to_owned());
+        }
+        texts
     }
 
     #[test]
@@ -1015,6 +1162,16 @@ mod tests {
             "buttons": [{ "text": "{{ $json.label }}", "url": "{{ $json.url }}" }]
         }));
         assert!(issues.is_empty(), "{issues:?}");
+        let long = "a".repeat(MAX_MESSAGE_UNITS + 1);
+        assert!(
+            node.validate(&json!({ "chat_id": "1", "text": long, "parse_mode": "html" }))
+                .iter()
+                .any(|issue| issue.path == "text")
+        );
+        assert!(
+            node.validate(&json!({ "chat_id": "1", "text": long, "parse_mode": "none" }))
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1044,6 +1201,11 @@ mod tests {
                 .iter()
                 .all(|chunk| chunk.encode_utf16().count() <= MAX_MESSAGE_UNITS)
         );
+        assert!(split_message("   ", 10).is_empty());
+        let trailing = format!("{}\n\n", "a".repeat(MAX_MESSAGE_UNITS));
+        let chunks = split_message(&trailing, MAX_MESSAGE_UNITS);
+        assert_eq!(chunks.len(), 1);
+        assert!(chunks.iter().all(|chunk| !chunk.trim().is_empty()));
     }
 
     #[tokio::test]
@@ -1133,7 +1295,7 @@ mod tests {
         let params = json!({
             "chat_id": 123,
             "text": long,
-            "parse_mode": "markdown",
+            "parse_mode": "none",
             "reply_to_message_id": 9,
             "buttons": [{ "text": "Open", "url": "https://example.com" }]
         });
@@ -1146,7 +1308,7 @@ mod tests {
         let mut bodies = Vec::new();
         for request in &requests {
             let body: Value = serde_json::from_slice(&request.body).unwrap();
-            assert_eq!(body["parse_mode"], "Markdown");
+            assert!(body.get("parse_mode").is_none());
             let text = body["text"].as_str().unwrap();
             assert!(text.encode_utf16().count() <= MAX_MESSAGE_UNITS);
             bodies.push(body);
@@ -1168,14 +1330,29 @@ mod tests {
 
     #[tokio::test]
     async fn maps_rate_limits_and_rejections_without_the_token() {
+        let mapped = api_error(
+            429,
+            Some(&json!({
+                "ok": false,
+                "error_code": 429,
+                "description": "Too Many Requests: retry after 7",
+                "parameters": { "retry_after": 7 }
+            })),
+            TOKEN,
+        );
+        assert_eq!(mapped.code, "telegram_rate_limited");
+        assert!(mapped.retryable);
+        assert_eq!(mapped.retry_after, Some(Duration::from_secs(7)));
+        assert!(!format!("{mapped:?}").contains(TOKEN));
+
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path(format!("/bot{TOKEN}/sendMessage")))
             .respond_with(ResponseTemplate::new(429).set_body_json(json!({
                 "ok": false,
                 "error_code": 429,
-                "description": "Too Many Requests: retry after 7",
-                "parameters": { "retry_after": 7 }
+                "description": "Too Many Requests",
+                "parameters": { "retry_after": 0 }
             })))
             .mount(&server)
             .await;
@@ -1190,7 +1367,11 @@ mod tests {
         let error = run(&node, &ctx, vec![item(json!({}))]).await.unwrap_err();
         assert_eq!(error.code, "telegram_rate_limited");
         assert!(error.retryable);
-        assert_eq!(error.retry_after, Some(Duration::from_secs(7)));
+        assert_eq!(error.retry_after, Some(Duration::ZERO));
+        assert_eq!(
+            server.received_requests().await.unwrap().len(),
+            1 + MAX_RATE_LIMIT_RETRIES as usize
+        );
         assert!(!format!("{error:?}").contains(TOKEN));
 
         let server = MockServer::start().await;
@@ -1283,30 +1464,21 @@ mod tests {
     #[tokio::test]
     async fn partial_long_message_failure_is_not_retried_automatically() {
         let server = MockServer::start().await;
-        struct FirstThenRateLimit;
-        impl wiremock::Respond for FirstThenRateLimit {
-            fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
-                use std::sync::atomic::{AtomicUsize, Ordering};
-                static COUNT: AtomicUsize = AtomicUsize::new(0);
-                if COUNT.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "ok": true,
-                        "result": { "message_id": 1 }
-                    }))
-                } else {
-                    ResponseTemplate::new(429).set_body_json(json!({
+        mount_scripted(
+            &server,
+            vec![
+                ok_body(1),
+                (
+                    400,
+                    json!({
                         "ok": false,
-                        "error_code": 429,
-                        "description": "Too Many Requests"
-                    }))
-                }
-            }
-        }
-        Mock::given(method("POST"))
-            .and(path(format!("/bot{TOKEN}/sendMessage")))
-            .respond_with(FirstThenRateLimit)
-            .mount(&server)
-            .await;
+                        "error_code": 400,
+                        "description": "Bad Request: message is too long"
+                    }),
+                ),
+            ],
+        )
+        .await;
         let node = node_at(&server.uri());
         let long = "word ".repeat(2000);
         let ctx = context(
@@ -1317,10 +1489,159 @@ mod tests {
             TOKEN,
         );
         let error = run(&node, &ctx, vec![item(json!({}))]).await.unwrap_err();
+        assert_eq!(error.code, "telegram_rejected");
+        assert!(!error.retryable);
+        assert!(error.message.contains("1 message(s) were already sent"));
+        assert_eq!(error.details.unwrap()["sent_message_ids"], json!([1]));
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn retries_only_the_rate_limited_chunk() {
+        let server = MockServer::start().await;
+        mount_scripted(
+            &server,
+            vec![
+                ok_body(11),
+                (
+                    429,
+                    json!({
+                        "ok": false,
+                        "error_code": 429,
+                        "description": "Too Many Requests",
+                        "parameters": { "retry_after": 0 }
+                    }),
+                ),
+                ok_body(12),
+                ok_body(13),
+            ],
+        )
+        .await;
+        let node = node_at(&server.uri());
+        let long = "word ".repeat(2000);
+        let ctx = context(
+            &node,
+            base_params("123", &long),
+            vec![item(json!({}))],
+            "telegram",
+            TOKEN,
+        );
+        let output = run(&node, &ctx, vec![item(json!({}))]).await.unwrap();
+        assert_eq!(output[0].json["message_ids"], json!([11, 12, 13]));
+        let texts = sent_texts(&server).await;
+        assert_eq!(texts.len(), 4);
+        assert_eq!(texts[1], texts[2], "only the rate-limited chunk is resent");
+        let joined = format!("{}{}{}", texts[0], texts[1], texts[3]);
+        assert_eq!(joined, long);
+        assert!(texts.iter().all(|text| !text.trim().is_empty()));
+    }
+
+    #[tokio::test]
+    async fn rate_limit_on_a_later_item_does_not_resend_earlier_items() {
+        let server = MockServer::start().await;
+        mount_scripted(
+            &server,
+            vec![
+                ok_body(1),
+                (
+                    429,
+                    json!({
+                        "ok": false,
+                        "error_code": 429,
+                        "description": "Too Many Requests",
+                        "parameters": { "retry_after": 0 }
+                    }),
+                ),
+                ok_body(2),
+            ],
+        )
+        .await;
+        let node = node_at(&server.uri());
+        let params = json!({
+            "chat_id": "123",
+            "text": "{{ $json.text }}",
+            "parse_mode": "none"
+        });
+        let items = vec![item(json!({ "text": "A" })), item(json!({ "text": "B" }))];
+        let ctx = context(&node, params, items.clone(), "telegram", TOKEN);
+        let output = run(&node, &ctx, items).await.unwrap();
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0].json["message_ids"], json!([1]));
+        assert_eq!(output[1].json["message_ids"], json!([2]));
+        assert_eq!(sent_texts(&server).await, vec!["A", "B", "B"]);
+    }
+
+    #[tokio::test]
+    async fn errors_after_a_sent_message_are_not_retryable_and_report_sent_ids() {
+        let server = MockServer::start().await;
+        let mut responses = vec![ok_body(1)];
+        for _ in 0..10 {
+            responses.push((
+                429,
+                json!({
+                    "ok": false,
+                    "error_code": 429,
+                    "description": "Too Many Requests",
+                    "parameters": { "retry_after": 0 }
+                }),
+            ));
+        }
+        mount_scripted(&server, responses).await;
+        let node = node_at(&server.uri());
+        let params = json!({
+            "chat_id": "123",
+            "text": "{{ $json.text }}",
+            "parse_mode": "none"
+        });
+        let items = vec![item(json!({ "text": "A" })), item(json!({ "text": "B" }))];
+        let ctx = context(&node, params, items.clone(), "telegram", TOKEN);
+        let error = run(&node, &ctx, items).await.unwrap_err();
         assert_eq!(error.code, "telegram_rate_limited");
         assert!(!error.retryable);
-        assert!(error.message.contains("1 of 3"));
+        assert!(error.message.contains("1 message(s) were already sent"));
         assert_eq!(error.details.unwrap()["sent_message_ids"], json!([1]));
+        let texts = sent_texts(&server).await;
+        assert_eq!(texts.len(), 1 + 1 + MAX_RATE_LIMIT_RETRIES as usize);
+        assert_eq!(texts[0], "A");
+        assert!(texts[1..].iter().all(|text| text == "B"));
+    }
+
+    #[tokio::test]
+    async fn rejects_over_long_formatted_text_before_sending() {
+        let server = MockServer::start().await;
+        let node = node_at(&server.uri());
+        let body = "a".repeat(MAX_MESSAGE_UNITS);
+        let cases = [
+            ("html", format!("<b>{body}</b>")),
+            ("markdown", format!("*{body}*")),
+            ("markdown_v2", format!("*{body}*")),
+        ];
+        for (mode, text) in cases {
+            let params = json!({ "chat_id": "123", "text": text, "parse_mode": mode });
+            let ctx = context(&node, params, vec![item(json!({}))], "telegram", TOKEN);
+            let error = run(&node, &ctx, vec![item(json!({}))]).await.unwrap_err();
+            assert_eq!(error.code, "telegram_message_too_long", "{mode}");
+            assert!(!error.retryable, "{mode}");
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn retry_wait_is_bounded() {
+        assert_eq!(retry_wait(Some(Duration::from_secs(9999))), MAX_RETRY_WAIT);
+        assert_eq!(
+            retry_wait(Some(Duration::from_secs(2))),
+            Duration::from_secs(2)
+        );
+        assert_eq!(retry_wait(None), DEFAULT_RETRY_WAIT);
+    }
+
+    #[tokio::test]
+    async fn retry_wait_stops_when_cancelled() {
+        let cancel = CancellationToken::new();
+        assert!(wait_for_retry(Duration::ZERO, &cancel).await);
+        cancel.cancel();
+        assert!(!wait_for_retry(Duration::from_secs(60), &cancel).await);
     }
 
     #[tokio::test]
