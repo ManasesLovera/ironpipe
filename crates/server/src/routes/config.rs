@@ -34,6 +34,8 @@ struct SettingsView {
     run_retention_days: u32,
     public_url: String,
     max_concurrent_runs: usize,
+    data_dir: String,
+    database_bytes: Option<u64>,
 }
 
 /// The settings after a save, plus which changes wait for a restart.
@@ -196,12 +198,7 @@ async fn put_settings(
     state.store().set_settings(values).await?;
 
     Ok(Json(SettingsUpdateView {
-        settings: SettingsView {
-            timezone,
-            run_retention_days: body.run_retention_days,
-            public_url,
-            max_concurrent_runs: body.max_concurrent_runs,
-        },
+        settings: current_settings(&state).await?,
         restart_required,
     }))
 }
@@ -229,6 +226,8 @@ async fn current_settings(state: &AppState) -> Result<SettingsView, ApiError> {
         run_retention_days,
         public_url,
         max_concurrent_runs,
+        data_dir: config.data_dir.display().to_string(),
+        database_bytes: std::fs::metadata(config.db_path()).ok().map(|m| m.len()),
     })
 }
 

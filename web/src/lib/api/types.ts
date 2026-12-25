@@ -437,6 +437,10 @@ export interface Settings {
   run_retention_days: number;
   public_url: string;
   max_concurrent_runs: number;
+  /** Server data directory, when reported. */
+  data_dir?: string;
+  /** Database file size in bytes, when reported. */
+  database_bytes?: number;
 }
 
 export interface SettingsUpdate extends Settings {

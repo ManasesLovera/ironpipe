@@ -53,7 +53,7 @@ without waiting for the rest of the earlier wave.
 | [26](tasks/26-expression-editor.md) | Expression and code editors | 6 | 15, 18 | `feat/26-expression-editor` | todo |
 | [27](tasks/27-editor-integration.md) | Complete the editor | 6 | 14, 15, 17, 18 | `feat/27-editor-integration` | todo |
 | [28](tasks/28-runs-ui.md) | Run history and debugging | 6 | 15, 17, 18 | `feat/28-runs-ui` | todo |
-| [29](tasks/29-settings-ui.md) | Credentials, variables, and settings screens | 6 | 10, 16 | `feat/29-settings-ui` | todo |
+| [29](tasks/29-settings-ui.md) | Credentials, variables, and settings screens | 6 | 10, 16 | `feat/29-credentials-variables-and-settings-sc` | done |
 | [24](tasks/24-wait-approval.md) | Wait and Approval steps | 7 | 11, 13, 22 | `feat/24-wait-approval` | todo |
 | [37](tasks/37-preact-bun.md) | Migrate frontend to Preact and Bun | 7 | 10, 17, 18, 19, 26, 27, 28, 29 | `feat/37-preact-bun` | todo |
 | [30](tasks/30-e2e.md) | End-to-end tests | 8 | 12, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 37 | `test/30-e2e` | todo |
