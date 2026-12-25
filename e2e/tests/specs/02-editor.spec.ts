@@ -344,6 +344,7 @@ test.describe("workflow editor", () => {
     // Ctrl+K with nothing selected adds an unconnected step; connect it via Shift+F10.
     await page.keyboard.press("Control+k");
     await expect(picker).toBeVisible();
+    await expect(picker.getByRole("combobox")).toBeFocused();
     await page.keyboard.type("set");
     await page.keyboard.press("Enter");
     await expect(picker).toBeHidden();
@@ -363,11 +364,15 @@ test.describe("workflow editor", () => {
 
     await page.keyboard.press("Shift+F10");
     await expect(page.getByRole("menu")).toBeVisible();
-    // The first item is "Open settings", the second is "Connect to…".
+    // Shift+F10 focuses the first item asynchronously; wait for it before moving
+    // to "Connect to…", the second item.
+    await expect(page.getByRole("menuitem", { name: "Open settings" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Connect to…" })).toBeFocused();
     await page.keyboard.press("Enter");
     const connectPicker = page.getByRole("dialog", { name: /^Connect Orphan step to/ });
     await expect(connectPicker).toBeVisible();
+    await expect(connectPicker.getByRole("option").first()).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(connectPicker).toBeHidden();
     await waitDraft(
