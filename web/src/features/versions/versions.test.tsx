@@ -69,6 +69,21 @@ const workflowV2: Workflow = {
   ],
 };
 
+const workflowV3: Workflow = {
+  format: 1,
+  name: "Support chatbot",
+  settings: baseSettings,
+  nodes: [
+    { id: "chat", type: "trigger.chat", type_version: 1, name: "Chat message", position: { x: 40, y: 20 }, params: { path: "support" } },
+    { id: "urgent", type: "logic.if", type_version: 1, name: "Urgent check", position: { x: 260, y: 0 }, params: { condition: "{{ $json.priority === 'urgent' }}" } },
+    { id: "notify", type: "action.http", type_version: 1, name: "Notify team", position: { x: 520, y: 0 }, params: { method: "POST", url: "https://alerts.example.com/notify" } },
+  ],
+  edges: [
+    { from: "chat", to: "urgent" },
+    { from: "urgent", output: "true", to: "notify" },
+  ],
+};
+
 function makeDetail(draft: Workflow, publishedVersionId: string | null = "wf_1_v1"): WorkflowDetail {
   return {
     id: "wf_1",
@@ -80,6 +95,36 @@ function makeDetail(draft: Workflow, publishedVersionId: string | null = "wf_1_v
     updated_at: "2026-12-24T12:00:00.000Z",
     problems: { errors: [], warnings: [] },
   };
+}
+
+/** Two published versions plus unpublished draft edits on the mock workflow. */
+function seedChatHistory() {
+  const chat = data.workflows.find((w) => w.id === "wf_chat")!;
+  const at = (hours: number) => new Date(Date.UTC(2026, 11, 24, 9 + hours)).toISOString();
+  data.versions = [
+    {
+      id: "wf_chat_v1",
+      workflow_id: "wf_chat",
+      number: 1,
+      name: "First release",
+      description: "Initial chat workflow.",
+      created_at: at(0),
+      definition: structuredClone(workflowV1),
+    },
+    {
+      id: "wf_chat_v2",
+      workflow_id: "wf_chat",
+      number: 2,
+      name: "Add urgent route",
+      description: "Added urgent condition.",
+      created_at: at(2),
+      definition: structuredClone(workflowV2),
+    },
+  ];
+  chat.published_version_id = "wf_chat_v2";
+  chat.draft = structuredClone(workflowV3);
+  chat.revision = 4;
+  chat.updated_at = at(3);
 }
 
 describe("summarizeWorkflowDiff", () => {
@@ -267,64 +312,64 @@ describe("VersionHistorySheet", () => {
     expect(await screen.findByText("No versions yet")).toBeInTheDocument();
   });
 
-  it("shows readable step changes and warns before restoring over unpublished changes", async () => {
+  it("shows readable step changes for the previous version and current draft, and warns before restoring over unpublished changes", async () => {
     const user = userEvent.setup();
     const onRestored = vi.fn();
-    const wf = makeDetail(workflowV2, "wf_1_v2");
-    const versions: Version[] = [
-      {
-        id: "wf_1_v2",
-        workflow_id: "wf_1",
-        number: 2,
-        name: "Urgent check",
-        description: "Added urgent condition.",
-        created_at: "2026-12-24T11:00:00.000Z",
-        definition: workflowV2,
-      },
-      {
-        id: "wf_1_v1",
-        workflow_id: "wf_1",
-        number: 1,
-        name: "First release",
-        description: "Initial chat workflow.",
-        created_at: "2026-12-24T09:00:00.000Z",
-        definition: workflowV1,
-      },
-    ];
-
-    server.use(
-      http.get("/api/workflows/wf_1/versions", () => HttpResponse.json(versions)),
-      http.post("/api/workflows/wf_1/versions/wf_1_v1/restore", () =>
-        HttpResponse.json({ ...wf, draft: workflowV1, revision: 3 }),
-      ),
-    );
+    seedChatHistory();
 
     render(
       <Providers>
         <VersionHistorySheet
-          workflowId="wf_1"
+          workflowId="wf_chat"
           workflowName="Support chatbot"
           open
           onOpenChange={() => {}}
-          workflow={wf}
-          unpublishedChanges
           onRestored={onRestored}
         />
       </Providers>,
     );
 
-    expect(await screen.findByText("Urgent check")).toBeInTheDocument();
+    expect(await screen.findByText("Add urgent route")).toBeInTheDocument();
     expect(screen.getByText("First release")).toBeInTheDocument();
     expect(screen.getByText(/This draft has unpublished changes/i)).toBeInTheDocument();
-    expect(screen.getByText("Added Is it urgent?")).toBeInTheDocument();
-    expect(screen.getByText("Removed Send reply")).toBeInTheDocument();
+    expect(screen.getByText("Compare each version with")).toBeInTheDocument();
 
-    const restoreButtons = screen.getAllByRole("button", { name: "Restore to draft" });
-    await user.click(restoreButtons[1]!);
+    const list = screen.getByRole("list", { name: "Published versions" });
+    const cards = Array.from(list.children) as HTMLElement[];
+    expect(cards).toHaveLength(2);
 
+    // Default mode compares each version with the one before it.
+    expect(within(cards[0]!).getByText("Changes from v1: 2 added, 1 removed")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Added Is it urgent?")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Added Create ticket")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Removed Send reply")).toBeInTheDocument();
+    expect(within(cards[1]!).getByText("Initial release: 2 steps")).toBeInTheDocument();
+
+    // Current draft mode compares every version with the edited draft.
+    await user.click(screen.getByRole("button", { name: "Current draft" }));
+    expect(
+      await within(cards[0]!).findByText("Current draft vs v2: 1 added, 1 removed, 1 changed"),
+    ).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Added Notify team")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Removed Create ticket")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Changed Urgent check:")).toBeInTheDocument();
+    expect(
+      within(cards[0]!).getByText('renamed from "Is it urgent?", updated condition'),
+    ).toBeInTheDocument();
+    expect(within(cards[1]!).getByText("Current draft vs v1: 2 added, 1 removed")).toBeInTheDocument();
+
+    // Switching back restores the previous-version comparison.
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(
+      await within(cards[0]!).findByText("Changes from v1: 2 added, 1 removed"),
+    ).toBeInTheDocument();
+
+    // Restoring over unpublished changes requires confirmation.
+    await user.click(within(cards[1]!).getByRole("button", { name: "Restore to draft" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Restore First release?" });
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(within(dialog).getByText(/unpublished changes/i)).toBeInTheDocument();
+    expect(onRestored).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole("button", { name: "Restore version" }));
     await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
@@ -333,83 +378,43 @@ describe("VersionHistorySheet", () => {
   it("restores immediately without a warning when there are no unpublished changes", async () => {
     const user = userEvent.setup();
     const onRestored = vi.fn();
-    const wf = makeDetail(workflowV1, "wf_1_v1");
-    const versions: Version[] = [
-      {
-        id: "wf_1_v1",
-        workflow_id: "wf_1",
-        number: 1,
-        name: "First release",
-        description: "",
-        created_at: "2026-12-24T12:00:00.000Z",
-        definition: workflowV1,
-      },
-    ];
-
-    server.use(
-      http.get("/api/workflows/wf_1/versions", () => HttpResponse.json(versions)),
-      http.post("/api/workflows/wf_1/versions/wf_1_v1/restore", () =>
-        HttpResponse.json({ ...wf, revision: 3 }),
-      ),
-    );
 
     render(
       <Providers>
         <VersionHistorySheet
-          workflowId="wf_1"
+          workflowId="wf_chat"
           workflowName="Support chatbot"
           open
           onOpenChange={() => {}}
-          workflow={wf}
-          unpublishedChanges={false}
           onRestored={onRestored}
         />
       </Providers>,
     );
 
-    await user.click(await screen.findByRole("button", { name: "Restore to draft" }));
+    expect(await screen.findByText("First release")).toBeInTheDocument();
+    expect(screen.queryByText(/This draft has unpublished changes/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore to draft" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
   });
 
-  it("has no axe violations on the compare toggle", async () => {
-    const wf = makeDetail(workflowV2, "wf_1_v2");
-    const versions: Version[] = [
-      {
-        id: "wf_1_v2",
-        workflow_id: "wf_1",
-        number: 2,
-        name: "Urgent check",
-        description: "Added urgent condition.",
-        created_at: "2026-12-24T11:00:00.000Z",
-        definition: workflowV2,
-      },
-      {
-        id: "wf_1_v1",
-        workflow_id: "wf_1",
-        number: 1,
-        name: "First release",
-        description: "Initial chat workflow.",
-        created_at: "2026-12-24T09:00:00.000Z",
-        definition: workflowV1,
-      },
-    ];
-    server.use(http.get("/api/workflows/wf_1/versions", () => HttpResponse.json(versions)));
+  it("has no axe violations with versions and the compare toggle", async () => {
+    seedChatHistory();
 
     render(
       <Providers>
         <VersionHistorySheet
-          workflowId="wf_1"
+          workflowId="wf_chat"
           workflowName="Support chatbot"
           open
           onOpenChange={() => {}}
-          workflow={wf}
-          unpublishedChanges
         />
       </Providers>,
     );
 
-    await screen.findByText("Urgent check");
+    await screen.findByText("Add urgent route");
+    expect(screen.getByText("Compare each version with")).toBeInTheDocument();
     const sheet = await screen.findByRole("dialog", { name: "Version history" });
     const result = await axe.run(
       { include: [sheet] },

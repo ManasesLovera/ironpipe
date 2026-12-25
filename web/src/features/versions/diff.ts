@@ -12,9 +12,9 @@ function isWorkflow(value: unknown): value is Workflow {
 }
 
 /**
- * Reads the optional full definition a version response may include. Version
- * summaries from the current HTTP contract omit it; when a response carries a
- * valid `definition`, step comparisons are computed from it.
+ * Reads a version's workflow definition. The versions endpoint includes it in
+ * the contract; the runtime check keeps a summary payload without one from
+ * breaking step comparisons.
  */
 export function versionDefinition(version: VersionSummary): Workflow | null {
   const candidate: unknown = (version as VersionSummary & { definition?: unknown }).definition;
