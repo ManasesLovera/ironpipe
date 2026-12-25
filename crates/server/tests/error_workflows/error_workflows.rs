@@ -203,6 +203,64 @@ async fn failing_error_workflow_cannot_loop() {
 }
 
 #[tokio::test]
+async fn failures_of_two_error_workflows_cannot_loop_through_each_other() {
+    let app = TestApp::new().await;
+    let first_id = WorkflowId::new();
+    let second_id = WorkflowId::new();
+    publish_workflow(
+        &app,
+        first_id,
+        failing_error_workflow_definition("Broken first", Some(second_id)),
+    )
+    .await;
+    publish_workflow(
+        &app,
+        second_id,
+        failing_error_workflow_definition("Broken second", Some(first_id)),
+    )
+    .await;
+    let (catch_id, _) = crate::helpers::publish_new(&app, error_workflow_definition("Catch")).await;
+
+    let (_source_id, _failed) = seed_failed_published_run(&app, "Source", Some(first_id)).await;
+
+    let server = start_server(&app.state).await;
+    let first = wait_error_runs(&app, 1).await;
+    let first_run = app.wait_terminal(first[0].id).await;
+    assert_eq!(first_run.run.status, RunStatus::Failed);
+    assert_eq!(first_run.run.run.workflow_id, first_id);
+    assert_eq!(first_run.run.run.mode, RunMode::Error);
+
+    // A later published failure marks a full processing pass. The failure of the first
+    // error workflow must not have started the second one, nor itself again.
+    app.clock.advance(Duration::from_secs(1));
+    let (_sentinel_source, sentinel) =
+        seed_failed_published_run(&app, "After loop", Some(catch_id)).await;
+    let sentinel_id = sentinel.run.run.id;
+    let summaries = wait_error_runs(&app, 2).await;
+    let runs = wait_all_terminal(&app, &summaries).await;
+    assert_eq!(runs.len(), 2);
+    assert!(
+        runs.iter()
+            .all(|state| state.run.run.workflow_id != second_id),
+        "the failing error workflow must not start the other error workflow"
+    );
+    assert_eq!(
+        runs.iter()
+            .filter(|state| state.run.run.workflow_id == first_id)
+            .count(),
+        1,
+        "the failing error workflow must not start itself again"
+    );
+    assert!(
+        runs.iter()
+            .any(|state| state.run.run.input[0].json["run_id"] == json!(sentinel_id.to_string()))
+    );
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(error_run_summaries(&app).await.len(), 2);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn restart_does_not_duplicate_an_error_run_and_handles_new_failures() {
     let app = TestApp::new().await;
     let (error_workflow_id, _) =
@@ -338,6 +396,8 @@ async fn missing_or_unpublished_error_workflow_is_skipped_without_blocking_other
     .await;
     let (_missing_source, _) =
         seed_failed_published_run(&app, "Points to draft", Some(unpublished_id)).await;
+    let (_absent_source, _) =
+        seed_failed_published_run(&app, "Points nowhere", Some(WorkflowId::new())).await;
     app.clock.advance(Duration::from_secs(1));
     let (catch_id, _) = crate::helpers::publish_new(&app, error_workflow_definition("Catch")).await;
     let (_good_source, _) = seed_failed_published_run(&app, "Good", Some(catch_id)).await;
