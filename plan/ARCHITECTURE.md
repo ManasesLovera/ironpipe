@@ -506,3 +506,6 @@ defaults.
 | `run_retention_days` | 30 |
 | `max_body_bytes` | 5 MB |
 | `http.block_private_networks` | `false` |
+
+The Telegram API base URL can be overridden for tests with `IRONPIPE_TELEGRAM_API_BASE` or the
+internal `telegram.api_base` setting.
