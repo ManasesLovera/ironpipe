@@ -10,11 +10,9 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use ironpipe_core::{
-    CredentialId, CredentialResolver, EngineError, RunId, RunLauncher, RunMode, RunRequest,
-    Secret, VersionId, Workflow, WorkflowId, async_trait,
-    store::{
-        SettingsStore, Store, TriggerFilter, TriggerKind, WorkflowVersion,
-    },
+    CredentialId, CredentialResolver, EngineError, RunId, RunLauncher, RunMode, RunRequest, Secret,
+    VersionId, Workflow, WorkflowId, async_trait,
+    store::{Store, TriggerFilter, TriggerKind, WorkflowVersion},
 };
 use ironpipe_triggers::telegram::{
     BotApi, HandlerError, IncomingMessage, OffsetStore, Poller, TriggerFilters, UpdateHandler,
@@ -55,10 +53,7 @@ struct ActivePoller {
 
 impl ActivePoller {
     fn set_targets(&self, targets: Arc<Vec<Target>>) {
-        *self
-            .targets
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = targets;
+        *self.targets.write().unwrap_or_else(PoisonError::into_inner) = targets;
     }
 }
 
@@ -131,9 +126,7 @@ async fn stop_poller(credential_id: CredentialId, poller: ActivePoller) {
     }
 }
 
-async fn reject_finished(
-    active: &mut HashMap<CredentialId, ActivePoller>,
-) {
+async fn reject_finished(active: &mut HashMap<CredentialId, ActivePoller>) {
     let finished: Vec<CredentialId> = active
         .iter()
         .filter(|(_, poller)| poller.handle.is_finished())
@@ -215,18 +208,14 @@ async fn load_api_base(state: &AppState) -> Result<String, String> {
                 Ok(trimmed.to_owned())
             }
         }
-        Ok(Some(_)) => Err(format!(
-            "The {API_BASE_SETTING} setting must be text."
-        )),
+        Ok(Some(_)) => Err(format!("The {API_BASE_SETTING} setting must be text.")),
         Err(error) => Err(format!(
             "Could not read the {API_BASE_SETTING} setting: {error}"
         )),
     }
 }
 
-async fn load_targets(
-    state: &AppState,
-) -> Result<HashMap<CredentialId, Vec<Target>>, String> {
+async fn load_targets(state: &AppState) -> Result<HashMap<CredentialId, Vec<Target>>, String> {
     let triggers = state
         .store()
         .find_active_triggers(&TriggerFilter {
@@ -415,10 +404,7 @@ impl UpdateHandler for TelegramHandler {
             }
             let dedupe_key = format!(
                 "telegram:{}:{}:{}:{}",
-                self.credential_id,
-                message.update_id,
-                target.workflow_id,
-                target.node_id
+                self.credential_id, message.update_id, target.workflow_id, target.node_id
             );
             let request = RunRequest {
                 run_id: RunId::new(),
@@ -488,9 +474,7 @@ impl OffsetStore for SettingsOffsets {
             Some(Value::Number(number)) => number.as_i64().map(Some).ok_or_else(|| {
                 "The stored Telegram update position is not a whole number.".to_owned()
             }),
-            Some(_) => Err(
-                "The stored Telegram update position is not a whole number.".to_owned(),
-            ),
+            Some(_) => Err("The stored Telegram update position is not a whole number.".to_owned()),
         }
     }
 

@@ -81,9 +81,7 @@ mod tests {
             Duration::from_secs(5),
             Duration::from_secs(60),
         );
-        let delays: Vec<u64> = (0..5)
-            .map(|_| backoff.next_delay().as_secs())
-            .collect();
+        let delays: Vec<u64> = (0..5).map(|_| backoff.next_delay().as_secs()).collect();
         assert_eq!(delays, [1, 2, 4, 5, 5]);
         backoff.reset();
         assert_eq!(backoff.next_delay(), Duration::from_secs(1));

@@ -56,9 +56,7 @@ impl Respond for Scripted {
     fn respond(&self, _request: &Request) -> ResponseTemplate {
         let index = self.index.fetch_add(1, Ordering::SeqCst);
         match self.replies.get(index) {
-            Some((status, body)) => {
-                ResponseTemplate::new(*status).set_body_json(body.clone())
-            }
+            Some((status, body)) => ResponseTemplate::new(*status).set_body_json(body.clone()),
             None => ResponseTemplate::new(200).set_body_json(ok_updates(Vec::new())),
         }
     }
@@ -84,8 +82,7 @@ struct TestClock {
 impl TestClock {
     fn new() -> Self {
         let clock = Self::default();
-        *clock.now.lock().unwrap() =
-            Some(DateTime::from_timestamp(1_767_225_600, 0).unwrap());
+        *clock.now.lock().unwrap() = Some(DateTime::from_timestamp(1_767_225_600, 0).unwrap());
         clock
     }
 
@@ -153,7 +150,9 @@ struct RecordingHandler {
 }
 
 impl RecordingHandler {
-    fn new(events: Arc<Mutex<Vec<String>>>) -> (Self, tokio::sync::mpsc::UnboundedReceiver<(i64, u64)>) {
+    fn new(
+        events: Arc<Mutex<Vec<String>>>,
+    ) -> (Self, tokio::sync::mpsc::UnboundedReceiver<(i64, u64)>) {
         let (delivery, receiver) = tokio::sync::mpsc::unbounded_channel();
         (
             Self {
@@ -174,7 +173,10 @@ impl RecordingHandler {
 #[async_trait]
 impl UpdateHandler for RecordingHandler {
     async fn handle(&self, update: &Value) -> Result<(), HandlerError> {
-        let id = update.get("update_id").and_then(Value::as_i64).unwrap_or(-1);
+        let id = update
+            .get("update_id")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1);
         self.events.lock().unwrap().push(format!("handle:{id}"));
         if std::mem::take(&mut *self.fail_next.lock().unwrap()) {
             return Err(HandlerError::new("could not store the run"));
@@ -246,9 +248,7 @@ async fn errors_never_include_the_token_or_request_url() {
                 "description": "Too Many Requests: retry after 9",
                 "parameters": { "retry_after": 9 }
             }),
-            |error| {
-                matches!(error, TelegramError::RateLimited { retry_after: Some(wait) } if *wait == Duration::from_secs(9))
-            },
+            |error| matches!(error, TelegramError::RateLimited { retry_after: Some(wait) } if *wait == Duration::from_secs(9)),
         ),
         (
             409,
@@ -288,11 +288,9 @@ async fn errors_never_include_the_token_or_request_url() {
             json!({ "ok": true, "result": "not an array" }),
             |error| matches!(error, TelegramError::InvalidResponse),
         ),
-        (
-            200,
-            json!({ "ok": true }),
-            |error| matches!(error, TelegramError::InvalidResponse),
-        ),
+        (200, json!({ "ok": true }), |error| {
+            matches!(error, TelegramError::InvalidResponse)
+        }),
     ];
     for (status, reply, kind) in cases {
         let server = MockServer::start().await;
@@ -312,7 +310,9 @@ async fn errors_never_include_the_token_or_request_url() {
     let api = BotApi::new(BASE, Secret::new(TOKEN), reqwest::Client::new()).unwrap();
     let debug = format!("{api:?}");
     assert!(!debug.contains(TOKEN), "token leaked: {debug}");
-    let redacted = api.redact(&format!("failed at {BASE}/bot{TOKEN}/getUpdates with {TOKEN}"));
+    let redacted = api.redact(&format!(
+        "failed at {BASE}/bot{TOKEN}/getUpdates with {TOKEN}"
+    ));
     assert!(!redacted.contains(TOKEN));
     assert!(redacted.contains("[redacted]"));
 }
@@ -354,7 +354,10 @@ fn rejects_bad_configuration_without_echoing_it() {
     }
     for token in ["", "has space", "slash/token", "new\nline"] {
         let error = BotApi::new(BASE, Secret::new(token), http.clone()).unwrap_err();
-        assert!(matches!(error, TelegramError::InvalidConfig(_)), "{token:?}");
+        assert!(
+            matches!(error, TelegramError::InvalidConfig(_)),
+            "{token:?}"
+        );
         if !token.is_empty() {
             assert!(!error.to_string().contains(token), "{token:?}");
         }
@@ -453,10 +456,7 @@ async fn poller_does_not_save_offset_when_handler_fails() {
     let deadline = clock.sleep_deadline(0).await;
     assert_eq!(deadline, clock.now() + TimeDelta::seconds(1));
     assert_eq!(offsets.saves.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        events.lock().unwrap().clone(),
-        vec!["handle:20".to_owned()]
-    );
+    assert_eq!(events.lock().unwrap().clone(), vec!["handle:20".to_owned()]);
     clock.advance(Duration::from_secs(1));
     let (id, count) = delivery.recv().await.unwrap();
     assert_eq!((id, count), (20, 1));

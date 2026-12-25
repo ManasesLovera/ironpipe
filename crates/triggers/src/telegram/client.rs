@@ -238,9 +238,9 @@ impl BotApi {
     fn endpoint(&self, method: &str) -> Result<Url, TelegramError> {
         let mut url = self.base_url.clone();
         {
-            let mut segments = url
-                .path_segments_mut()
-                .map_err(|()| TelegramError::InvalidConfig("The Telegram API address is not valid.".into()))?;
+            let mut segments = url.path_segments_mut().map_err(|()| {
+                TelegramError::InvalidConfig("The Telegram API address is not valid.".into())
+            })?;
             segments.pop_if_empty();
             segments.push(&format!("bot{}", self.token.expose()));
             segments.push(method);
@@ -285,9 +285,7 @@ fn parse_base_url(raw: &str) -> Result<Url, TelegramError> {
 fn validate_token(token: &Secret) -> Result<(), TelegramError> {
     let raw = token.expose();
     if raw.is_empty() {
-        return Err(TelegramError::InvalidConfig(
-            "Enter the bot token.".into(),
-        ));
+        return Err(TelegramError::InvalidConfig("Enter the bot token.".into()));
     }
     if raw
         .chars()
@@ -390,10 +388,18 @@ fn classify(
             }
         }
         500..=599 => TelegramError::Unavailable {
-            status: if http_status >= 500 { http_status } else { code },
+            status: if http_status >= 500 {
+                http_status
+            } else {
+                code
+            },
         },
         _ => TelegramError::Api {
-            status: if http_status >= 400 { http_status } else { code },
+            status: if http_status >= 400 {
+                http_status
+            } else {
+                code
+            },
             description: if description.is_empty() {
                 "Telegram did not give a description.".into()
             } else {

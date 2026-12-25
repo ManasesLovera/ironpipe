@@ -170,8 +170,7 @@ impl Poller {
                                     Ok(()) => offset = Some(next),
                                     Err(message) => {
                                         let safe = self.api.redact(&message);
-                                        let delay = backoff.next_delay()
-                                            .max(self.config.idle_gap);
+                                        let delay = backoff.next_delay().max(self.config.idle_gap);
                                         let deadline = self.deadline(delay);
                                         tracing::warn!(
                                             credential_id = %self.credential_id,
@@ -188,8 +187,7 @@ impl Poller {
                             }
                             Err(error) => {
                                 let safe = self.api.redact(&error.to_string());
-                                let delay = backoff.next_delay()
-                                    .max(self.config.idle_gap);
+                                let delay = backoff.next_delay().max(self.config.idle_gap);
                                 let deadline = self.deadline(delay);
                                 tracing::warn!(
                                     credential_id = %self.credential_id,
@@ -279,8 +277,7 @@ impl Poller {
     }
 
     fn deadline(&self, duration: Duration) -> Option<DateTime<Utc>> {
-        let delta = TimeDelta::from_std(duration)
-            .unwrap_or_else(|_| TimeDelta::seconds(3600));
+        let delta = TimeDelta::from_std(duration).unwrap_or_else(|_| TimeDelta::seconds(3600));
         self.clock.now().checked_add_signed(delta)
     }
 

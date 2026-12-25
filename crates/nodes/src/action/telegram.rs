@@ -81,9 +81,13 @@ fn descriptor() -> NodeDescriptor {
         .required()
         .default_value(PARSE_NONE)
         .help("How Telegram should format the message text."),
-        ParamField::new("reply_to_message_id", "Reply to message ID", ParamKind::Text)
-            .expressions()
-            .help("Message ID to reply to. Leave empty to send a new message."),
+        ParamField::new(
+            "reply_to_message_id",
+            "Reply to message ID",
+            ParamKind::Text,
+        )
+        .expressions()
+        .help("Message ID to reply to. Leave empty to send a new message."),
         ParamField::new(
             "buttons",
             "Buttons",
@@ -183,9 +187,7 @@ fn parse_buttons(params: &Map<String, Value>) -> Result<Vec<(String, String)>, N
         let text = match object.get("text") {
             Some(Value::String(text)) if !text.trim().is_empty() => text.clone(),
             _ => {
-                return Err(invalid_params(format!(
-                    "Enter text for button {position}."
-                )));
+                return Err(invalid_params(format!("Enter text for button {position}.")));
             }
         };
         let url = match object.get("url") {
@@ -275,13 +277,15 @@ fn parse_reply_to(params: &Map<String, Value>) -> Result<Option<i64>, NodeError>
                     invalid_params("The reply message ID must be a whole number greater than 0.")
                 })
         }
-        Some(Value::Number(number)) => number
-            .as_i64()
-            .filter(|id| *id > 0)
-            .map(Some)
-            .ok_or_else(|| {
-                invalid_params("The reply message ID must be a whole number greater than 0.")
-            }),
+        Some(Value::Number(number)) => {
+            number
+                .as_i64()
+                .filter(|id| *id > 0)
+                .map(Some)
+                .ok_or_else(|| {
+                    invalid_params("The reply message ID must be a whole number greater than 0.")
+                })
+        }
         Some(_) => Err(invalid_params(
             "The reply message ID must be a whole number greater than 0.",
         )),
@@ -388,12 +392,8 @@ fn split_message(text: &str, limit: usize) -> Vec<String> {
 }
 
 fn parse_base_url(raw: &str) -> Result<Url, NodeError> {
-    let url = Url::parse(raw.trim()).map_err(|_| {
-        NodeError::new(
-            "telegram_config",
-            "The Telegram API address is not valid.",
-        )
-    })?;
+    let url = Url::parse(raw.trim())
+        .map_err(|_| NodeError::new("telegram_config", "The Telegram API address is not valid."))?;
     if (url.scheme() != "http" && url.scheme() != "https")
         || url.host().is_none()
         || !url.username().is_empty()
@@ -413,10 +413,7 @@ fn endpoint(base: &Url, token: &Secret, method: &str) -> Result<Url, NodeError> 
     let mut url = base.clone();
     {
         let mut segments = url.path_segments_mut().map_err(|()| {
-            NodeError::new(
-                "telegram_config",
-                "The Telegram API address is not valid.",
-            )
+            NodeError::new("telegram_config", "The Telegram API address is not valid.")
         })?;
         segments.pop_if_empty();
         segments.push(&format!("bot{}", token.expose()));
@@ -698,8 +695,13 @@ impl Node for TelegramNode {
             Some(Value::String(raw))
                 if matches!(
                     raw.trim().to_ascii_lowercase().as_str(),
-                    "" | PARSE_NONE | "plain" | "plain text" | PARSE_HTML | PARSE_MARKDOWN
-                        | PARSE_MARKDOWN_V2 | "markdownv2"
+                    "" | PARSE_NONE
+                        | "plain"
+                        | "plain text"
+                        | PARSE_HTML
+                        | PARSE_MARKDOWN
+                        | PARSE_MARKDOWN_V2
+                        | "markdownv2"
                 ) => {}
             Some(_) => issues.push(ParamIssue::new(
                 "parse_mode",
@@ -710,9 +712,7 @@ impl Node for TelegramNode {
             None | Some(Value::Null) => {}
             Some(Value::String(raw)) => {
                 let trimmed = raw.trim();
-                if !trimmed.is_empty()
-                    && !trimmed.contains("{{")
-                    && trimmed.parse::<i64>().is_err()
+                if !trimmed.is_empty() && !trimmed.contains("{{") && trimmed.parse::<i64>().is_err()
                 {
                     issues.push(ParamIssue::new(
                         "reply_to_message_id",
@@ -786,7 +786,10 @@ impl Node for TelegramNode {
         let mut output = Vec::with_capacity(items.len());
         for index in 0..items.len() {
             if ctx.cancelled().is_cancelled() {
-                return Err(NodeError::new("cancelled", "The Telegram message was cancelled."));
+                return Err(NodeError::new(
+                    "cancelled",
+                    "The Telegram message was cancelled.",
+                ));
             }
             let params = ctx.params(index).await?;
             let parsed = parse_params(&params)?;
@@ -809,9 +812,7 @@ impl Node for TelegramNode {
                     let rows: Vec<Value> = parsed
                         .buttons
                         .iter()
-                        .map(|(text, url)| {
-                            json!([{ "text": text, "url": url }])
-                        })
+                        .map(|(text, url)| json!([{ "text": text, "url": url }]))
                         .collect();
                     body.insert("reply_markup".into(), json!({ "inline_keyboard": rows }));
                 }
@@ -965,7 +966,11 @@ mod tests {
     #[test]
     fn validates_parameters() {
         let node = TelegramNode::new();
-        assert!(node.validate(&json!({})).iter().any(|issue| issue.path == "chat_id"));
+        assert!(
+            node.validate(&json!({}))
+                .iter()
+                .any(|issue| issue.path == "chat_id")
+        );
         assert!(
             node.validate(&json!({
                 "chat_id": "bad",
@@ -1024,13 +1029,21 @@ mod tests {
         let long = "word ".repeat(2000);
         let chunks = split_message(&long, MAX_MESSAGE_UNITS);
         assert!(chunks.len() >= 3);
-        assert!(chunks.iter().all(|chunk| chunk.encode_utf16().count() <= MAX_MESSAGE_UNITS));
+        assert!(
+            chunks
+                .iter()
+                .all(|chunk| chunk.encode_utf16().count() <= MAX_MESSAGE_UNITS)
+        );
         assert_eq!(chunks.concat(), long);
         let no_break = "x".repeat(MAX_MESSAGE_UNITS + 10);
         let chunks = split_message(&no_break, MAX_MESSAGE_UNITS);
         assert_eq!(chunks.len(), 2);
         assert_eq!(chunks.concat(), no_break);
-        assert!(chunks.iter().all(|chunk| chunk.encode_utf16().count() <= MAX_MESSAGE_UNITS));
+        assert!(
+            chunks
+                .iter()
+                .all(|chunk| chunk.encode_utf16().count() <= MAX_MESSAGE_UNITS)
+        );
     }
 
     #[tokio::test]

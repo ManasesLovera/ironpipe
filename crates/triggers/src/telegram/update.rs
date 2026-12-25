@@ -95,7 +95,9 @@ impl IncomingMessage {
     /// Whether the text starts with a slash command.
     #[must_use]
     pub fn is_command(&self) -> bool {
-        self.text.as_deref().is_some_and(|text| text.starts_with('/'))
+        self.text
+            .as_deref()
+            .is_some_and(|text| text.starts_with('/'))
     }
 
     /// The workflow item this message becomes.
@@ -129,10 +131,7 @@ impl IncomingMessage {
 }
 
 fn text_field(value: &Value, key: &str) -> Option<String> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    value.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
 /// Parses `/command@bot args` from `text`.
@@ -142,9 +141,7 @@ fn text_field(value: &Value, key: &str) -> Option<String> {
 #[must_use]
 pub fn parse_command(text: &str) -> Option<ParsedCommand> {
     let rest = text.strip_prefix('/')?;
-    let end = rest
-        .find(char::is_whitespace)
-        .unwrap_or(rest.len());
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     let token = &rest[..end];
     if token.is_empty() && end == 0 {
         return None;
@@ -192,7 +189,11 @@ impl TriggerFilters {
                     .split(',')
                     .map(|part| {
                         let trimmed = part.trim().trim_start_matches('/');
-                        trimmed.split('@').next().unwrap_or_default().to_ascii_lowercase()
+                        trimmed
+                            .split('@')
+                            .next()
+                            .unwrap_or_default()
+                            .to_ascii_lowercase()
                     })
                     .filter(|command| !command.is_empty())
                     .collect(),
@@ -318,19 +319,12 @@ mod tests {
             TriggerFilters::from_params(&json!({ "allowed_chats": "-100123, 5" }))
                 .matches(&message)
         );
+        assert!(!TriggerFilters::from_params(&json!({ "allowed_chats": "5" })).matches(&message));
         assert!(
-            !TriggerFilters::from_params(&json!({ "allowed_chats": "5" })).matches(&message)
+            TriggerFilters::from_params(&json!({ "commands": "/start, /help" })).matches(&message)
         );
-        assert!(
-            TriggerFilters::from_params(&json!({ "commands": "/start, /help" }))
-                .matches(&message)
-        );
-        assert!(
-            TriggerFilters::from_params(&json!({ "commands": "START" })).matches(&message)
-        );
-        assert!(
-            !TriggerFilters::from_params(&json!({ "commands": "/help" })).matches(&message)
-        );
+        assert!(TriggerFilters::from_params(&json!({ "commands": "START" })).matches(&message));
+        assert!(!TriggerFilters::from_params(&json!({ "commands": "/help" })).matches(&message));
         // A non-empty chat list with no valid IDs must not match everything.
         assert!(
             !TriggerFilters::from_params(&json!({ "allowed_chats": "nope" })).matches(&message)
