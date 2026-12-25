@@ -1,0 +1,173 @@
+/* CodeMirror surfaces of the expression and script editors. Uses the DESIGN.md tokens. */
+
+.ip-code .cm-editor {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono, "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace);
+  font-size: var(--text-sm, 13px);
+  line-height: 1.55;
+}
+
+.ip-code .cm-editor.cm-focused {
+  border-color: var(--ring);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ip-code[data-invalid="true"] .cm-editor {
+  border-color: var(--status-failed);
+}
+
+.ip-code .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.ip-code .cm-content {
+  padding: 8px;
+  caret-color: var(--foreground);
+}
+
+.ip-code .cm-line {
+  padding: 0;
+}
+
+.ip-code .cm-placeholder {
+  color: var(--muted-foreground);
+}
+
+.ip-code .cm-gutters {
+  background: var(--card);
+  color: var(--muted-foreground);
+  border-right: 1px solid var(--border);
+}
+
+.ip-code .cm-lineNumbers .cm-gutterElement {
+  padding: 0 8px 0 12px;
+  min-width: 32px;
+}
+
+.ip-code .cm-selectionBackground,
+.ip-code .cm-editor.cm-focused .cm-selectionBackground {
+  background: var(--hover);
+  background: color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+
+.ip-code .cm-matchingBracket {
+  background: var(--hover);
+  outline: 1px solid var(--input);
+}
+
+.ip-code .cm-lintRange-error {
+  text-decoration: underline wavy var(--status-failed);
+  text-underline-offset: 3px;
+}
+
+.ip-code-single .cm-content {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.ip-code-multiline .cm-scroller {
+  max-height: 240px;
+}
+
+.ip-code-script .cm-content {
+  min-height: 160px;
+}
+
+.ip-code-script .cm-scroller {
+  max-height: 320px;
+}
+
+.ip-code-full .cm-editor {
+  height: 100%;
+}
+
+.ip-code-full .cm-scroller {
+  max-height: none;
+}
+
+.ip-code-full .cm-content {
+  min-height: 240px;
+}
+
+.ip-code-drop .cm-editor {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--hover);
+}
+
+/* Completion and lint tooltips are mounted on <body> so dialogs never clip them. */
+.cm-tooltip {
+  z-index: 100;
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: var(--text-sm, 13px);
+  overflow: hidden;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: 240px;
+  padding: 4px;
+  font-family: var(--font-mono, "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace);
+  font-size: var(--text-sm, 13px);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon {
+  display: none;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+  font-family: inherit;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText {
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted-foreground);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: var(--text-xs, 12px);
+  font-style: normal;
+}
+
+.cm-tooltip.cm-tooltip-lint {
+  max-width: 280px;
+  padding: 4px 6px;
+  font-size: var(--text-xs, 12px);
+}
+
+.cm-tooltip.cm-tooltip-lint .cm-diagnostic {
+  padding: 4px 6px;
+  border-left: 3px solid var(--status-failed);
+}
+
+.cm-tooltip.cm-tooltip-lint .cm-diagnostic-error {
+  border-left-color: var(--status-failed);
+}
