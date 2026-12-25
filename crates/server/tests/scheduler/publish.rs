@@ -93,3 +93,95 @@ async fn unpublish_stops_and_publish_resumes_without_a_restart() {
     let first = app.wait_terminal(runs[0].id).await;
     assert_eq!(scheduled_at(&first), Some(start + TimeDelta::hours(2)));
 }
+
+#[tokio::test]
+async fn republish_with_run_latest_does_not_run_times_before_the_publish() {
+    let start = utc(2026, 1, 1, 0, 0, 0);
+    let app = TestApp::new_at(start).await;
+    let cookie = app.setup().await;
+
+    let daily = |hour: u32| {
+        serde_json::json!({
+            "mode": "cron",
+            "cron": format!("0 {hour} * * *"),
+            "missed_run_policy": "run_latest",
+            "skip_if_running": false,
+        })
+    };
+
+    let id = app
+        .create_workflow(&cookie, schedule_workflow("Moving", "UTC", daily(9)))
+        .await;
+    app.publish(&cookie, &id, "v1").await;
+    app.settle().await;
+
+    // The 09:00 run fires.
+    app.advance_to(utc(2026, 1, 1, 9, 0, 0));
+    let workflow_id: ironpipe_core::WorkflowId = id.parse().unwrap();
+    let runs = app.wait_for_runs(workflow_id, 1).await;
+    app.wait_terminal(runs[0].id).await;
+
+    // Change the time to 12:00 and publish at 15:00: 12:00 passed under the old
+    // schedule and must not run now.
+    let revision = app
+        .save_draft(
+            &cookie,
+            &id,
+            1,
+            schedule_workflow("Moved", "UTC", daily(12)),
+        )
+        .await;
+    assert_eq!(revision, 2);
+    app.advance_to(utc(2026, 1, 1, 15, 0, 0));
+    let version_id = app.publish(&cookie, &id, "v2").await;
+    app.settle().await;
+    assert_eq!(app.runs(workflow_id).await.len(), 1);
+
+    // The next 12:00 after the publish is the next day.
+    app.advance_to(utc(2026, 1, 2, 12, 0, 0));
+    let runs = app.wait_for_runs(workflow_id, 2).await;
+    let second = app.wait_terminal(runs[0].id).await;
+    assert_eq!(scheduled_at(&second), Some(utc(2026, 1, 2, 12, 0, 0)));
+    assert_eq!(second.run.run.version_id, Some(version_id.parse().unwrap()));
+    assert_eq!(app.runs(workflow_id).await.len(), 2);
+}
+
+#[tokio::test]
+async fn republish_after_days_unpublished_with_run_latest_does_not_run_immediately() {
+    let start = utc(2026, 1, 1, 0, 0, 0);
+    let app = TestApp::new_at(start).await;
+    let cookie = app.setup().await;
+    let draft = schedule_workflow(
+        "Paused",
+        "UTC",
+        serde_json::json!({
+            "mode": "cron",
+            "cron": "0 9 * * *",
+            "missed_run_policy": "run_latest",
+            "skip_if_running": false,
+        }),
+    );
+    let id = app.create_workflow(&cookie, draft).await;
+    app.publish(&cookie, &id, "v1").await;
+    app.settle().await;
+
+    app.advance_to(utc(2026, 1, 1, 9, 0, 0));
+    let workflow_id: ironpipe_core::WorkflowId = id.parse().unwrap();
+    let runs = app.wait_for_runs(workflow_id, 1).await;
+    app.wait_terminal(runs[0].id).await;
+
+    app.unpublish(&cookie, &id).await;
+    app.settle().await;
+
+    // Days pass before publishing again.
+    app.advance_to(utc(2026, 1, 5, 9, 30, 0));
+    app.publish(&cookie, &id, "v2").await;
+    app.settle().await;
+    assert_eq!(app.runs(workflow_id).await.len(), 1);
+
+    app.advance_to(utc(2026, 1, 6, 9, 0, 0));
+    let runs = app.wait_for_runs(workflow_id, 2).await;
+    let second = app.wait_terminal(runs[0].id).await;
+    assert_eq!(scheduled_at(&second), Some(utc(2026, 1, 6, 9, 0, 0)));
+    assert_eq!(app.runs(workflow_id).await.len(), 2);
+}

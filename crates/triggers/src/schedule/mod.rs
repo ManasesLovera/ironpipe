@@ -9,14 +9,19 @@
 //! - A time skipped by a spring-forward change runs once at the first valid time
 //!   after the change.
 //! - A time repeated by a fall-back change runs once, at the first occurrence.
+//! - These rules apply to fixed-time cron expressions: those whose minute and hour
+//!   fields contain no wildcard or step, including lists and ranges such as
+//!   `30 2,14 * * *` and `0-30 1 * * *`.
+//! - Wildcard and step patterns such as `*/30 * * * *` follow elapsed time instead:
+//!   times in a gap do not exist and are skipped, and a repeated wall time runs on
+//!   both passes.
 //! - Intervals count elapsed time from the previous fire time, so they do not drift
 //!   and are not affected by daylight saving changes.
-
-use std::str::FromStr;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
 use croner::Cron;
+use croner::parser::{CronParser, FixedTimeRule};
 use serde_json::Value;
 
 /// Number of fields a cron expression must have.
@@ -281,7 +286,11 @@ fn parse_cron(expression: &str) -> Result<Cron, ScheduleError> {
     if expression.split_whitespace().count() != CRON_FIELDS {
         return Err(ScheduleError::InvalidCron);
     }
-    Cron::from_str(expression).map_err(|_| ScheduleError::InvalidCron)
+    CronParser::builder()
+        .fixed_time_rule(FixedTimeRule::NoWildcard)
+        .build()
+        .parse(expression)
+        .map_err(|_| ScheduleError::InvalidCron)
 }
 
 #[cfg(test)]
@@ -504,6 +513,91 @@ mod tests {
         assert_eq!(
             schedule.latest_at_or_before(midnight, second).unwrap(),
             Some(first)
+        );
+    }
+
+    #[test]
+    fn cron_lists_and_ranges_keep_the_daylight_saving_rules() {
+        // Spring forward: lists and ranges in the hour field still treat 02:30 as a
+        // fixed time, so it runs once at the next valid time (03:00 EDT).
+        let spring_midnight = utc(2026, 3, 8, 5, 0, 0);
+        let list = cron("30 2,14 * * *", "America/New_York");
+        let first = list.next_after(spring_midnight).unwrap();
+        assert_eq!(first, utc(2026, 3, 8, 7, 0, 0));
+        assert_eq!(list.next_after(first).unwrap(), utc(2026, 3, 8, 18, 30, 0));
+        assert_eq!(
+            list.next_after(utc(2026, 3, 8, 18, 30, 0)).unwrap(),
+            utc(2026, 3, 9, 6, 30, 0)
+        );
+
+        let minutes = cron("0,30 2 * * *", "America/New_York");
+        let first = minutes.next_after(spring_midnight).unwrap();
+        assert_eq!(first, utc(2026, 3, 8, 7, 0, 0));
+        assert_eq!(minutes.next_after(first).unwrap(), utc(2026, 3, 9, 6, 0, 0));
+
+        let range = cron("30 2-4 * * *", "America/New_York");
+        let first = range.next_after(spring_midnight).unwrap();
+        assert_eq!(first, utc(2026, 3, 8, 7, 0, 0));
+        assert_eq!(range.next_after(first).unwrap(), utc(2026, 3, 8, 7, 30, 0));
+        assert_eq!(
+            range.next_after(utc(2026, 3, 8, 7, 30, 0)).unwrap(),
+            utc(2026, 3, 8, 8, 30, 0)
+        );
+
+        // Fall back: lists and ranges in the hour field run repeated times once.
+        let fall_midnight = utc(2026, 11, 1, 4, 0, 0);
+        let list = cron("30 1,13 * * *", "America/New_York");
+        let first = list.next_after(fall_midnight).unwrap();
+        assert_eq!(first, utc(2026, 11, 1, 5, 30, 0));
+        assert_eq!(list.next_after(first).unwrap(), utc(2026, 11, 1, 18, 30, 0));
+        assert_eq!(
+            list.next_after(utc(2026, 11, 1, 18, 30, 0)).unwrap(),
+            utc(2026, 11, 2, 6, 30, 0)
+        );
+
+        let minutes = cron("0,30 1 * * *", "America/New_York");
+        let first = minutes.next_after(fall_midnight).unwrap();
+        assert_eq!(first, utc(2026, 11, 1, 5, 0, 0));
+        assert_eq!(
+            minutes.next_after(first).unwrap(),
+            utc(2026, 11, 1, 5, 30, 0)
+        );
+        assert_eq!(
+            minutes.next_after(utc(2026, 11, 1, 5, 30, 0)).unwrap(),
+            utc(2026, 11, 2, 6, 0, 0)
+        );
+
+        let range = cron("30 1-3 * * *", "America/New_York");
+        let first = range.next_after(fall_midnight).unwrap();
+        assert_eq!(first, utc(2026, 11, 1, 5, 30, 0));
+        assert_eq!(range.next_after(first).unwrap(), utc(2026, 11, 1, 7, 30, 0));
+        assert_eq!(
+            range.next_after(utc(2026, 11, 1, 7, 30, 0)).unwrap(),
+            utc(2026, 11, 1, 8, 30, 0)
+        );
+    }
+
+    #[test]
+    fn wildcard_and_step_patterns_follow_elapsed_time() {
+        // Spring forward: 02:00 to 02:59 do not exist, so an every-30-minutes job
+        // continues on elapsed time from 01:30 EST to 03:00 EDT.
+        let schedule = cron("*/30 * * * *", "America/New_York");
+        let before_gap = utc(2026, 3, 8, 6, 30, 0); // 01:30 EST
+        assert_eq!(
+            schedule.next_after(before_gap).unwrap(),
+            utc(2026, 3, 8, 7, 0, 0)
+        );
+
+        // Fall back: the repeated hour runs on both passes, every 30 elapsed minutes.
+        let fall_midnight = utc(2026, 11, 1, 4, 0, 0);
+        assert_eq!(
+            preview_cron("*/30 * * * *", "America/New_York", fall_midnight, 4).unwrap(),
+            vec![
+                utc(2026, 11, 1, 4, 30, 0),
+                utc(2026, 11, 1, 5, 0, 0),
+                utc(2026, 11, 1, 5, 30, 0),
+                utc(2026, 11, 1, 6, 0, 0),
+            ]
         );
     }
 

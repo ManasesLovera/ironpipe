@@ -1,0 +1,358 @@
+//! A store wrapper that fails the next schedule reloads on request.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use ironpipe_core::{
+    CredentialId, ResumeData, RunError, RunId, RunStatus, SessionId, TokenId, VersionId, Workflow,
+    WorkflowId,
+    store::{
+        ActiveTrigger, ApiToken, AuthStore, ChatMessage, ChatStore, ClaimKey, ClaimOutcome,
+        CredentialMeta, CredentialStore, EncryptedBlob, NewRun, Owner, Publish, RunFilter, RunPage,
+        RunRecord, RunState, RunStore, ScheduleStore, Session, SettingsStore, StepRecord,
+        StoreError, StoredCredential, Suspension, SuspensionStore, TokenHash, TriggerFilter,
+        VariableStore, WorkflowFilter, WorkflowPage, WorkflowRecord, WorkflowStore,
+        WorkflowVersion,
+    },
+    testkit::MemoryStore,
+};
+use serde_json::Value;
+
+/// Wraps an in-memory store and can fail the next `find_active_triggers` calls.
+#[derive(Debug)]
+pub struct FlakyStore {
+    pub inner: Arc<MemoryStore>,
+    fail_reloads: AtomicUsize,
+}
+
+impl FlakyStore {
+    pub fn new(inner: Arc<MemoryStore>) -> Self {
+        Self {
+            inner,
+            fail_reloads: AtomicUsize::new(0),
+        }
+    }
+
+    /// Makes the next `count` schedule reloads fail.
+    pub fn fail_next_reloads(&self, count: usize) {
+        self.fail_reloads.store(count, Ordering::SeqCst);
+    }
+
+    /// Reload failures still armed.
+    pub fn remaining_failures(&self) -> usize {
+        self.fail_reloads.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl WorkflowStore for FlakyStore {
+    async fn create_workflow(
+        &self,
+        id: WorkflowId,
+        draft: Workflow,
+        now: DateTime<Utc>,
+    ) -> Result<WorkflowRecord, StoreError> {
+        self.inner.create_workflow(id, draft, now).await
+    }
+    async fn get_workflow(&self, id: WorkflowId) -> Result<Option<WorkflowRecord>, StoreError> {
+        self.inner.get_workflow(id).await
+    }
+    async fn list_workflows(&self, filter: &WorkflowFilter) -> Result<WorkflowPage, StoreError> {
+        self.inner.list_workflows(filter).await
+    }
+    async fn save_draft(
+        &self,
+        id: WorkflowId,
+        expected_revision: u64,
+        draft: Workflow,
+        now: DateTime<Utc>,
+    ) -> Result<WorkflowRecord, StoreError> {
+        self.inner
+            .save_draft(id, expected_revision, draft, now)
+            .await
+    }
+    async fn set_archived(
+        &self,
+        id: WorkflowId,
+        archived: bool,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_archived(id, archived, now).await
+    }
+    async fn publish(&self, publish: Publish) -> Result<WorkflowVersion, StoreError> {
+        self.inner.publish(publish).await
+    }
+    async fn unpublish(&self, id: WorkflowId, now: DateTime<Utc>) -> Result<(), StoreError> {
+        self.inner.unpublish(id, now).await
+    }
+    async fn list_versions(&self, id: WorkflowId) -> Result<Vec<WorkflowVersion>, StoreError> {
+        self.inner.list_versions(id).await
+    }
+    async fn get_version(&self, id: VersionId) -> Result<Option<WorkflowVersion>, StoreError> {
+        self.inner.get_version(id).await
+    }
+    async fn restore_version(
+        &self,
+        id: WorkflowId,
+        version_id: VersionId,
+        expected_revision: u64,
+        now: DateTime<Utc>,
+    ) -> Result<WorkflowRecord, StoreError> {
+        self.inner
+            .restore_version(id, version_id, expected_revision, now)
+            .await
+    }
+    async fn find_active_triggers(
+        &self,
+        filter: &TriggerFilter,
+    ) -> Result<Vec<ActiveTrigger>, StoreError> {
+        let remaining = self.fail_reloads.load(Ordering::SeqCst);
+        if remaining > 0
+            && self
+                .fail_reloads
+                .compare_exchange(remaining, remaining - 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            return Err(StoreError::Backend(
+                "simulated schedule reload failure".into(),
+            ));
+        }
+        self.inner.find_active_triggers(filter).await
+    }
+}
+
+#[async_trait]
+impl RunStore for FlakyStore {
+    async fn create_run(&self, run: NewRun) -> Result<(), StoreError> {
+        self.inner.create_run(run).await
+    }
+    async fn set_run_status(
+        &self,
+        id: RunId,
+        status: RunStatus,
+        error: Option<RunError>,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_run_status(id, status, error, at).await
+    }
+    async fn save_step(&self, run: RunId, step: StepRecord) -> Result<(), StoreError> {
+        self.inner.save_step(run, step).await
+    }
+    async fn load_run(&self, id: RunId) -> Result<Option<RunState>, StoreError> {
+        self.inner.load_run(id).await
+    }
+    async fn list_runs(&self, filter: &RunFilter) -> Result<RunPage, StoreError> {
+        self.inner.list_runs(filter).await
+    }
+    async fn delete_run(&self, id: RunId) -> Result<(), StoreError> {
+        self.inner.delete_run(id).await
+    }
+    async fn delete_runs_ended_before(
+        &self,
+        cutoff: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<u64, StoreError> {
+        self.inner.delete_runs_ended_before(cutoff, limit).await
+    }
+    async fn find_interrupted(&self) -> Result<Vec<RunRecord>, StoreError> {
+        self.inner.find_interrupted().await
+    }
+}
+
+#[async_trait]
+impl SuspensionStore for FlakyStore {
+    async fn create_suspension(
+        &self,
+        suspension: Suspension,
+        step: StepRecord,
+    ) -> Result<(), StoreError> {
+        self.inner.create_suspension(suspension, step).await
+    }
+    async fn find_suspension(&self, key: &ClaimKey) -> Result<Option<Suspension>, StoreError> {
+        self.inner.find_suspension(key).await
+    }
+    async fn claim(
+        &self,
+        key: &ClaimKey,
+        data: ResumeData,
+        at: DateTime<Utc>,
+    ) -> Result<ClaimOutcome, StoreError> {
+        self.inner.claim(key, data, at).await
+    }
+    async fn list_suspensions(&self, run: RunId) -> Result<Vec<Suspension>, StoreError> {
+        self.inner.list_suspensions(run).await
+    }
+    async fn find_by_child(&self, child: RunId) -> Result<Vec<Suspension>, StoreError> {
+        self.inner.find_by_child(child).await
+    }
+    async fn list_due(
+        &self,
+        now: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Vec<Suspension>, StoreError> {
+        self.inner.list_due(now, limit).await
+    }
+    async fn next_wake_at(&self) -> Result<Option<DateTime<Utc>>, StoreError> {
+        self.inner.next_wake_at().await
+    }
+    async fn claimed_pending(&self) -> Result<Vec<Suspension>, StoreError> {
+        self.inner.claimed_pending().await
+    }
+    async fn cancel_suspensions(&self, run: RunId, at: DateTime<Utc>) -> Result<u64, StoreError> {
+        self.inner.cancel_suspensions(run, at).await
+    }
+}
+
+#[async_trait]
+impl AuthStore for FlakyStore {
+    async fn create_owner(&self, owner: Owner) -> Result<(), StoreError> {
+        self.inner.create_owner(owner).await
+    }
+    async fn owner(&self) -> Result<Option<Owner>, StoreError> {
+        self.inner.owner().await
+    }
+    async fn set_password_hash(&self, hash: String) -> Result<(), StoreError> {
+        self.inner.set_password_hash(hash).await
+    }
+    async fn create_session(&self, session: Session) -> Result<(), StoreError> {
+        self.inner.create_session(session).await
+    }
+    async fn find_session(&self, hash: &TokenHash) -> Result<Option<Session>, StoreError> {
+        self.inner.find_session(hash).await
+    }
+    async fn list_sessions(&self) -> Result<Vec<Session>, StoreError> {
+        self.inner.list_sessions().await
+    }
+    async fn touch_session(&self, id: SessionId, at: DateTime<Utc>) -> Result<(), StoreError> {
+        self.inner.touch_session(id, at).await
+    }
+    async fn delete_session(&self, id: SessionId) -> Result<(), StoreError> {
+        self.inner.delete_session(id).await
+    }
+    async fn delete_sessions_except(&self, keep: Option<SessionId>) -> Result<u64, StoreError> {
+        self.inner.delete_sessions_except(keep).await
+    }
+    async fn delete_expired_sessions(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        self.inner.delete_expired_sessions(now).await
+    }
+    async fn create_token(&self, token: ApiToken) -> Result<(), StoreError> {
+        self.inner.create_token(token).await
+    }
+    async fn find_token(&self, hash: &TokenHash) -> Result<Option<ApiToken>, StoreError> {
+        self.inner.find_token(hash).await
+    }
+    async fn list_tokens(&self) -> Result<Vec<ApiToken>, StoreError> {
+        self.inner.list_tokens().await
+    }
+    async fn touch_token(&self, id: TokenId, at: DateTime<Utc>) -> Result<(), StoreError> {
+        self.inner.touch_token(id, at).await
+    }
+    async fn delete_token(&self, id: TokenId) -> Result<(), StoreError> {
+        self.inner.delete_token(id).await
+    }
+}
+
+#[async_trait]
+impl CredentialStore for FlakyStore {
+    async fn create_credential(&self, credential: StoredCredential) -> Result<(), StoreError> {
+        self.inner.create_credential(credential).await
+    }
+    async fn get_credential(
+        &self,
+        id: CredentialId,
+    ) -> Result<Option<StoredCredential>, StoreError> {
+        self.inner.get_credential(id).await
+    }
+    async fn list_credentials(&self) -> Result<Vec<CredentialMeta>, StoreError> {
+        self.inner.list_credentials().await
+    }
+    async fn update_credential(&self, credential: StoredCredential) -> Result<(), StoreError> {
+        self.inner.update_credential(credential).await
+    }
+    async fn replace_blobs(
+        &self,
+        blobs: Vec<(CredentialId, EncryptedBlob)>,
+    ) -> Result<(), StoreError> {
+        self.inner.replace_blobs(blobs).await
+    }
+    async fn delete_credential(&self, id: CredentialId) -> Result<(), StoreError> {
+        self.inner.delete_credential(id).await
+    }
+}
+
+#[async_trait]
+impl VariableStore for FlakyStore {
+    async fn list_variables(&self) -> Result<BTreeMap<String, Value>, StoreError> {
+        self.inner.list_variables().await
+    }
+    async fn get_variable(&self, key: &str) -> Result<Option<Value>, StoreError> {
+        self.inner.get_variable(key).await
+    }
+    async fn set_variable(&self, key: &str, value: Value) -> Result<(), StoreError> {
+        self.inner.set_variable(key, value).await
+    }
+    async fn delete_variable(&self, key: &str) -> Result<(), StoreError> {
+        self.inner.delete_variable(key).await
+    }
+    async fn replace_variables(
+        &self,
+        variables: BTreeMap<String, Value>,
+    ) -> Result<(), StoreError> {
+        self.inner.replace_variables(variables).await
+    }
+}
+
+#[async_trait]
+impl ChatStore for FlakyStore {
+    async fn append_messages(
+        &self,
+        workflow: WorkflowId,
+        session: &str,
+        messages: Vec<ChatMessage>,
+    ) -> Result<(), StoreError> {
+        self.inner
+            .append_messages(workflow, session, messages)
+            .await
+    }
+    async fn last_messages(
+        &self,
+        workflow: WorkflowId,
+        session: &str,
+        limit: u32,
+    ) -> Result<Vec<ChatMessage>, StoreError> {
+        self.inner.last_messages(workflow, session, limit).await
+    }
+}
+
+#[async_trait]
+impl ScheduleStore for FlakyStore {
+    async fn last_fired(
+        &self,
+        workflow: WorkflowId,
+        node_id: &str,
+    ) -> Result<Option<DateTime<Utc>>, StoreError> {
+        self.inner.last_fired(workflow, node_id).await
+    }
+    async fn fire(
+        &self,
+        workflow: WorkflowId,
+        node_id: &str,
+        fired_at: DateTime<Utc>,
+        run: Option<NewRun>,
+    ) -> Result<bool, StoreError> {
+        self.inner.fire(workflow, node_id, fired_at, run).await
+    }
+}
+
+#[async_trait]
+impl SettingsStore for FlakyStore {
+    async fn get_setting(&self, key: &str) -> Result<Option<Value>, StoreError> {
+        self.inner.get_setting(key).await
+    }
+    async fn set_settings(&self, values: BTreeMap<String, Value>) -> Result<(), StoreError> {
+        self.inner.set_settings(values).await
+    }
+}

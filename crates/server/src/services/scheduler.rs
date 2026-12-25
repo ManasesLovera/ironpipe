@@ -35,7 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
 
-/// Delay before retrying an entry whose fire failed.
+/// Delay before retrying a failed fire or schedule reload.
 const RETRY_DELAY_SECONDS: i64 = 1;
 
 /// A published schedule trigger that the service watches.
@@ -51,9 +51,14 @@ struct Entry {
 }
 
 impl Entry {
-    /// The time the next fire is calculated from.
+    /// The time the next fire is calculated from: never before this version was
+    /// published, so times that passed under an older schedule or while unpublished
+    /// are not missed.
     fn base(&self) -> DateTime<Utc> {
-        self.last_fired.unwrap_or(self.start)
+        match self.last_fired {
+            Some(last) => last.max(self.start),
+            None => self.start,
+        }
     }
 }
 
@@ -62,13 +67,11 @@ pub(crate) fn start(state: &AppState, tasks: &mut JoinSet<()>, shutdown: &Cancel
     let state = state.clone();
     let shutdown = shutdown.clone();
     tasks.spawn(async move {
-        if let Err(error) = run(&state, &shutdown).await {
-            tracing::error!(%error, "the scheduler service stopped");
-        }
+        run(&state, &shutdown).await;
     });
 }
 
-async fn run(state: &AppState, shutdown: &CancellationToken) -> Result<(), StoreError> {
+async fn run(state: &AppState, shutdown: &CancellationToken) {
     // Continue runs that were queued or running before the last stop, including a
     // queued run that a saved fire time left behind.
     if let Err(error) = state.engine().recover().await {
@@ -76,20 +79,51 @@ async fn run(state: &AppState, shutdown: &CancellationToken) -> Result<(), Store
     }
     let mut publish_changes = crate::routes::workflows::subscribe_publish_changes();
     let mut entries = Vec::new();
-    reload(state, &mut entries).await?;
+    let mut reload_pending = true;
+    let mut reload_retry_at: Option<DateTime<Utc>> = None;
 
     loop {
+        let now = state.clock().now();
+        if reload_pending && reload_retry_at.is_none_or(|at| now >= at) {
+            match reload(state, &mut entries).await {
+                Ok(()) => {
+                    reload_pending = false;
+                    reload_retry_at = None;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "could not load schedules; retrying");
+                    reload_retry_at = Some(now + TimeDelta::seconds(RETRY_DELAY_SECONDS));
+                }
+            }
+        }
+
         run_due(state, &mut entries).await;
-        let wake = next_wake(&entries, state.clock().now());
+        let now = state.clock().now();
+        let wake = combine_wakes(
+            next_wake(&entries, now),
+            reload_pending.then_some(reload_retry_at).flatten(),
+        );
 
         tokio::select! {
-            () = shutdown.cancelled() => return Ok(()),
+            () = shutdown.cancelled() => return,
             () = sleep_until(state, wake) => {}
             received = publish_changes.recv() => match received {
-                Ok(()) | Err(RecvError::Lagged(_)) => reload(state, &mut entries).await?,
-                Err(RecvError::Closed) => return Ok(()),
+                Ok(()) | Err(RecvError::Lagged(_)) => reload_pending = true,
+                Err(RecvError::Closed) => return,
             },
         }
+    }
+}
+
+fn combine_wakes(
+    first: Option<DateTime<Utc>>,
+    second: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
     }
 }
 

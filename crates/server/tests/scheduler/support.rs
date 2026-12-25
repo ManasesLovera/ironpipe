@@ -76,6 +76,7 @@ pub struct TestApp {
     pub dir: PathBuf,
     pub state: AppState,
     pub store: Arc<MemoryStore>,
+    store_handle: Arc<dyn Store>,
     pub fake: Arc<FakeClock>,
     pub clock: Arc<CountingClock>,
     pub config: Config,
@@ -108,7 +109,32 @@ impl TestApp {
         Self::new_with_guard(start, guard).await
     }
 
+    /// Starts an app over a custom store that wraps `inner`, for failure tests.
+    pub async fn new_with_custom_store(
+        start: DateTime<Utc>,
+        inner: Arc<MemoryStore>,
+        handle: Arc<dyn Store>,
+    ) -> Self {
+        let guard = TestGuard::Shared(
+            TEST_LOCK
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        Self::new_with_parts(start, guard, inner, handle).await
+    }
+
     async fn new_with_guard(start: DateTime<Utc>, guard: TestGuard) -> Self {
+        let inner = Arc::new(MemoryStore::new());
+        let handle = Arc::clone(&inner) as Arc<dyn Store>;
+        Self::new_with_parts(start, guard, inner, handle).await
+    }
+
+    async fn new_with_parts(
+        start: DateTime<Utc>,
+        guard: TestGuard,
+        store: Arc<MemoryStore>,
+        store_handle: Arc<dyn Store>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_path_buf();
         let config = config_from(&path);
@@ -117,14 +143,14 @@ impl TestApp {
             inner: Arc::clone(&fake),
             sleeps: AtomicUsize::new(0),
         });
-        let store = Arc::new(MemoryStore::new());
-        let state = open_state(&config, &clock, &store).await;
+        let state = open_state(&config, &clock, &store_handle).await;
         let mut app = Self {
             _guard: guard,
             _dir: dir,
             dir: path,
             state,
             store,
+            store_handle,
             fake,
             clock,
             config,
@@ -161,7 +187,7 @@ impl TestApp {
     /// Stops the server and starts a new one over the same store and clock.
     pub async fn restart(&mut self) {
         self.stop().await;
-        self.state = open_state(&self.config, &self.clock, &self.store).await;
+        self.state = open_state(&self.config, &self.clock, &self.store_handle).await;
         self.start_server().await;
     }
 
@@ -405,14 +431,14 @@ impl Drop for TestApp {
 async fn open_state(
     config: &Config,
     clock: &Arc<CountingClock>,
-    store: &Arc<MemoryStore>,
+    store: &Arc<dyn Store>,
 ) -> AppState {
     AppState::open_with(
         config.clone(),
         OpenOptions {
             clock: Some(Arc::clone(clock) as Arc<dyn Clock>),
             env_key: Some(TEST_KEY.to_owned()),
-            store: Some(Arc::clone(store) as Arc<dyn Store>),
+            store: Some(Arc::clone(store)),
         },
     )
     .await
