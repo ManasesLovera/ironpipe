@@ -50,6 +50,34 @@ fn engine() -> QuickJsEngine {
 }
 
 #[tokio::test]
+async fn unread_lazy_steps_do_not_leave_objects_on_runtime_free() {
+    let eng = engine();
+    let mut scope = make_scope(vec![json!({ "name": "Ada" })]);
+    let mut steps = BTreeMap::new();
+    for (id, value) in [("first", json!("one")), ("second", json!("two"))] {
+        steps.insert(
+            id.to_owned(),
+            StepData {
+                items: Arc::from(vec![Item::new(
+                    json!({ "value": value }).as_object().cloned().unwrap(),
+                )]),
+            },
+        );
+    }
+    scope.steps = Arc::new(steps);
+
+    // Reading one step must leave the other lazy getters collectable when the
+    // runtime is freed, and a template that never reads $steps must do the same.
+    let read = eng
+        .resolve(&json!("{{ $steps.first.json.value }}"), &scope)
+        .await
+        .unwrap();
+    assert_eq!(read, json!("one"));
+    let unused = eng.resolve(&json!("{{ 1 + 1 }}"), &scope).await.unwrap();
+    assert_eq!(unused, json!(2));
+}
+
+#[tokio::test]
 async fn template_single_expression_keeps_type() {
     let eng = engine();
     let scope = make_scope(vec![json!({

@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "name": "Branching",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 30000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger.manual",
+      "type_version": 1,
+      "name": "Manual trigger",
+      "position": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "urgent",
+      "type": "logic.if",
+      "type_version": 1,
+      "name": "Is it urgent?",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "mode": "expression",
+        "expression": "{{ $json.urgent == true }}"
+      }
+    },
+    {
+      "id": "high",
+      "type": "logic.set",
+      "type_version": 1,
+      "name": "Mark urgent",
+      "position": { "x": 520, "y": -80 },
+      "params": {
+        "mode": "add_replace",
+        "fields": [
+          { "path": "priority", "type": "string", "value": "high" }
+        ]
+      }
+    },
+    {
+      "id": "normal",
+      "type": "logic.set",
+      "type_version": 1,
+      "name": "Mark normal",
+      "position": { "x": 520, "y": 80 },
+      "params": {
+        "mode": "add_replace",
+        "fields": [
+          { "path": "priority", "type": "string", "value": "normal" }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "from": "start", "output": "main", "to": "urgent", "input": "main" },
+    { "from": "urgent", "output": "true", "to": "high", "input": "main" },
+    { "from": "urgent", "output": "false", "to": "normal", "input": "main" }
+  ]
+}

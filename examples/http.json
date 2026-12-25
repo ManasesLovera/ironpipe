@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "name": "HTTP Request",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 30000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger.manual",
+      "type_version": 1,
+      "name": "Manual trigger",
+      "position": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "fetch",
+      "type": "action.http",
+      "type_version": 1,
+      "name": "Call an API",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "method": "GET",
+        "url": "https://httpbin.org/get",
+        "auth_type": "none",
+        "response_type": "auto"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "start", "output": "main", "to": "fetch", "input": "main" }
+  ]
+}

@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 ironpipe-ai.workspace = true
-ironpipe-core.workspace = true
+ironpipe-core = { workspace = true, features = ["testkit"] }
 ironpipe-engine.workspace = true
 ironpipe-nodes.workspace = true
 ironpipe-script.workspace = true

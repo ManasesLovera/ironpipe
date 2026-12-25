@@ -1,37 +1,26 @@
 //! The ironpipe binary.
 
+mod args;
 mod backup;
 mod doctor;
+mod nodes;
+mod output;
+mod run;
 mod serve;
+mod validate;
 
 use std::{error::Error, process::ExitCode};
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, Parser};
 
-/// Self-hosted workflow automation.
-#[derive(Parser)]
-#[command(name = "ironpipe", version)]
-struct Cli {
-    #[command(subcommand)]
-    command: Option<Command>,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Start the server
-    Serve(serve::ServeArgs),
-    /// Set a new owner password
-    ResetPassword(serve::ResetPasswordArgs),
-    /// Back up the database
-    Backup(backup::BackupArgs),
-    /// Restore a backup
-    Restore(backup::RestoreArgs),
-    /// Check the installation
-    Doctor(doctor::DoctorArgs),
-}
+use crate::args::{Cli, Command};
 
 fn main() -> ExitCode {
-    let result: Result<(), Box<dyn Error>> = match Cli::parse().command {
+    let command = Cli::parse().command;
+    let result: Result<(), Box<dyn Error>> = match command {
+        Some(Command::Run(args)) => return run::run(args),
+        Some(Command::Validate(args)) => return validate::run(args),
+        Some(Command::Nodes(args)) => return nodes::run(args),
         Some(Command::Serve(args)) => serve::run(&args),
         Some(Command::ResetPassword(args)) => serve::reset_password(&args),
         Some(Command::Backup(args)) => backup::backup(&args),
@@ -42,7 +31,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error}");
+            output::stderr_line(format!("error: {error}"));
             ExitCode::FAILURE
         }
     }
