@@ -60,7 +60,7 @@ fn run_help_documents_flags_and_offline_rules() {
 
 #[test]
 fn stub_commands_are_registered_and_report_their_stub_errors() {
-    for name in ["serve", "reset-password", "backup", "restore", "doctor"] {
+    for name in ["backup", "restore", "doctor"] {
         let out = run_args(&[name]);
         assert_eq!(code(&out), 1, "{name}: {}", stderr_text(&out));
         assert!(

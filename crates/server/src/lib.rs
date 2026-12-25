@@ -12,18 +12,52 @@ mod secrets;
 mod services;
 mod state;
 
-use axum::{Json, Router, routing::get};
+use std::net::SocketAddr;
+
+use axum::{
+    Json, Router, extract::DefaultBodyLimit, http::HeaderName, middleware as axum_middleware,
+    routing::get,
+};
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, task::JoinSet};
 use tokio_util::sync::CancellationToken;
+use tower_http::{
+    compression::CompressionLayer,
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+};
 
-use crate::state::AppState;
+pub use auth::{ResetPasswordError, reset_password};
+pub use config::{Config, ConfigError, ConfigOverrides};
+pub use secrets::{SecretService, SecretsError};
+pub use state::{AppState, OpenOptions, StartupError};
 
-fn app(state: AppState) -> Router {
+/// Builds the HTTP application around `state`.
+///
+/// Every `/api` route requires a session cookie or an API token, except setup and
+/// login. Cookie-authenticated requests that change data must carry a matching
+/// `Origin`. Responses carry request IDs, security headers, compression, and the
+/// shared error format.
+pub fn app(state: AppState) -> Router {
+    let max_body_bytes = state.config().max_body_bytes;
+    let request_id = HeaderName::from_static(middleware::REQUEST_ID_HEADER);
     Router::new()
         .route("/healthz", get(healthz))
         .merge(routes::router())
         .merge(ops::router())
+        .fallback(middleware::not_found)
+        .method_not_allowed_fallback(middleware::method_not_allowed)
+        .layer(DefaultBodyLimit::max(max_body_bytes))
+        .layer(axum_middleware::from_fn_with_state(
+            state.clone(),
+            middleware::require_auth,
+        ))
+        .layer(axum_middleware::from_fn_with_state(
+            state.clone(),
+            middleware::security_headers,
+        ))
+        .layer(CompressionLayer::new())
+        .layer(PropagateRequestIdLayer::new(request_id.clone()))
+        .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
         .with_state(state)
 }
 
@@ -31,53 +65,32 @@ async fn healthz() -> Json<Value> {
     Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
 }
 
-/// Starts the services and serves requests until `shutdown` is cancelled.
+/// Serves requests until `shutdown` is cancelled, then stops the engine and the
+/// background services.
 ///
 /// # Errors
 ///
 /// Returns an error if the server fails or a service task panics.
-pub async fn run(listener: TcpListener, shutdown: CancellationToken) -> std::io::Result<()> {
-    let state = AppState::default();
+pub async fn run(
+    state: AppState,
+    listener: TcpListener,
+    shutdown: CancellationToken,
+) -> std::io::Result<()> {
     let mut tasks = JoinSet::new();
     services::start(&state, &mut tasks, &shutdown);
 
-    let served = axum::serve(listener, app(state))
-        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-        .await;
+    let served = axum::serve(
+        listener,
+        app(state.clone()).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown.clone().cancelled_owned())
+    .await;
 
+    state.engine().shutdown();
     // Services also stop when the server ends on its own.
     shutdown.cancel();
     while let Some(joined) = tasks.join_next().await {
         joined.map_err(std::io::Error::other)?;
     }
     served
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::{body::Body, http::Request, http::StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn healthz_reports_the_version() {
-        let request = Request::get("/healthz").body(Body::empty()).unwrap();
-        let response = app(AppState::default()).oneshot(request).await.unwrap();
-
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        let body: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
-    }
-
-    #[tokio::test]
-    async fn run_returns_after_shutdown() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let shutdown = CancellationToken::new();
-        shutdown.cancel();
-
-        run(listener, shutdown).await.unwrap();
-    }
 }
