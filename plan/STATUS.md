@@ -47,7 +47,7 @@ without waiting for the rest of the earlier wave.
 | [16](tasks/16-config-api.md) | Credentials, variables, and settings API | 5 | 08, 09, 13 | `feat/16-credentials-variables-and-settings-ap` | done |
 | [20](tasks/20-webhook-trigger.md) | Webhook trigger and Respond step | 6 | 14, 15 | `feat/20-webhook-trigger-and-respond-step` | done |
 | [21](tasks/21-scheduler.md) | Schedule trigger | 6 | 14 | `feat/21-schedule-trigger` | done |
-| [22](tasks/22-forms-chat.md) | Form and chat triggers | 6 | 09, 14, 15 | `feat/22-forms-chat` | todo |
+| [22](tasks/22-forms-chat.md) | Form and chat triggers | 6 | 09, 14, 15 | `feat/22-form-and-chat-triggers` | done |
 | [23](tasks/23-error-workflows.md) | Error workflows and Run workflow step | 6 | 11, 14 | `feat/23-error-workflows-finish` | done |
 | [25](tasks/25-telegram.md) | Telegram trigger and message step | 6 | 14, 16 | `feat/25-telegram` | todo |
 | [26](tasks/26-expression-editor.md) | Expression and code editors | 6 | 15, 18 | `feat/26-expression-editor` | todo |

@@ -320,7 +320,7 @@ field that allows expressions can also be a string with `{{ }}`.
 | `Conditions` | `{ "match": "all", "conditions": [{ "left": ..., "operator": "equals", "right": ... }] }`; `match` is `all` or `any` |
 | `Credential`, `Workflow` | The ID as a string |
 | `Duration` | Whole milliseconds as a number |
-| `FormFields` | `[{ "key", "label", "type", "required", "placeholder", "options" }]`; `type` is `text`, `long_text`, `email`, `number`, `date`, `select`, or `checkbox`; `options` is an array of strings |
+| `FormFields` | `[{ "key", "label", "type", "required", "placeholder", "options" }]`; `type` is `text`, `long_text`, `email`, `number`, `date`, `select`, `checkbox`, or `hidden`; `options` is an array of strings |
 
 Condition operators, where the unary ones ignore `right`:
 

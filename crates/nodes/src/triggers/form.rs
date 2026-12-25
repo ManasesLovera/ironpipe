@@ -18,6 +18,7 @@ const FORM_FIELD_TYPES: &[&str] = &[
     "date",
     "select",
     "checkbox",
+    "hidden",
 ];
 
 struct FormTrigger {
