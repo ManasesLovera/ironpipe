@@ -46,7 +46,7 @@ without waiting for the rest of the earlier wave.
 | [15](tasks/15-runs-api.md) | Runs API and live events | 5 | 08, 13 | `feat/15-runs-api-and-live-events` | done |
 | [16](tasks/16-config-api.md) | Credentials, variables, and settings API | 5 | 08, 09, 13 | `feat/16-credentials-variables-and-settings-ap` | done |
 | [20](tasks/20-webhook-trigger.md) | Webhook trigger and Respond step | 6 | 14, 15 | `feat/20-webhook-trigger-and-respond-step` | done |
-| [21](tasks/21-scheduler.md) | Schedule trigger | 6 | 14 | `feat/21-scheduler` | todo |
+| [21](tasks/21-scheduler.md) | Schedule trigger | 6 | 14 | `feat/21-schedule-trigger` | done |
 | [22](tasks/22-forms-chat.md) | Form and chat triggers | 6 | 09, 14, 15 | `feat/22-forms-chat` | todo |
 | [23](tasks/23-error-workflows.md) | Error workflows and Run workflow step | 6 | 11, 14 | `feat/23-error-workflows-finish` | done |
 | [25](tasks/25-telegram.md) | Telegram trigger and message step | 6 | 14, 16 | `feat/25-telegram` | todo |
