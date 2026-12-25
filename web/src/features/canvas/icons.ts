@@ -1,0 +1,58 @@
+import {
+  BoxIcon,
+  CalendarClockIcon,
+  ClockIcon,
+  CodeIcon,
+  FileTextIcon,
+  FilterIcon,
+  GitBranchIcon,
+  GitForkIcon,
+  GlobeIcon,
+  HourglassIcon,
+  MergeIcon,
+  MessageCircleIcon,
+  MessageSquareIcon,
+  OctagonXIcon,
+  PenLineIcon,
+  PlayIcon,
+  ReplyIcon,
+  SendIcon,
+  SparklesIcon,
+  SplitIcon,
+  TriangleAlertIcon,
+  UserCheckIcon,
+  WebhookIcon,
+  WorkflowIcon,
+  type LucideIcon,
+} from "lucide-react";
+
+// Loading any icon by name would ship all of Lucide inside the binary.
+const ICONS: Record<string, LucideIcon> = {
+  "calendar-clock": CalendarClockIcon,
+  clock: ClockIcon,
+  code: CodeIcon,
+  "file-text": FileTextIcon,
+  filter: FilterIcon,
+  "git-branch": GitBranchIcon,
+  "git-fork": GitForkIcon,
+  globe: GlobeIcon,
+  hourglass: HourglassIcon,
+  merge: MergeIcon,
+  "message-circle": MessageCircleIcon,
+  "message-square": MessageSquareIcon,
+  "octagon-x": OctagonXIcon,
+  "pen-line": PenLineIcon,
+  play: PlayIcon,
+  reply: ReplyIcon,
+  send: SendIcon,
+  sparkles: SparklesIcon,
+  split: SplitIcon,
+  "triangle-alert": TriangleAlertIcon,
+  "user-check": UserCheckIcon,
+  webhook: WebhookIcon,
+  workflow: WorkflowIcon,
+};
+
+/** The icon a descriptor names, or a box for one this build does not have. */
+export const stepIcon = (name: string | undefined): LucideIcon =>
+  name && Object.hasOwn(ICONS, name) ? ICONS[name]! : BoxIcon;
