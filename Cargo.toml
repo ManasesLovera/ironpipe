@@ -1,0 +1,127 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ManasesLovera/ironpipe"
+publish = false
+
+[workspace.dependencies]
+ironpipe-ai = { path = "crates/ai" }
+ironpipe-core = { path = "crates/core" }
+ironpipe-engine = { path = "crates/engine" }
+ironpipe-nodes = { path = "crates/nodes" }
+ironpipe-script = { path = "crates/script" }
+ironpipe-server = { path = "crates/server" }
+ironpipe-store = { path = "crates/store" }
+ironpipe-triggers = { path = "crates/triggers" }
+
+# Async runtime and HTTP server
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+futures-util = "0.3"
+async-trait = "0.1"
+axum = "0.8"
+axum-extra = { version = "0.12", features = ["cookie"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = [
+    "catch-panic",
+    "compression-br",
+    "compression-gzip",
+    "cors",
+    "limit",
+    "request-id",
+    "sensitive-headers",
+    "set-header",
+    "timeout",
+    "trace",
+] }
+http-body-util = "0.1"
+# No `config` feature: it pulls in the unmaintained `basic-toml`.
+askama = { version = "0.16", default-features = false, features = [
+    "derive",
+    "std",
+    "urlencode",
+] }
+rust-embed = "8.14"
+mime_guess = "2"
+
+# Storage, scripts, HTTP client
+sqlx = { version = "0.9", default-features = false, features = [
+    "macros",
+    "migrate",
+    "runtime-tokio",
+    "sqlite-bundled",
+] }
+rquickjs = { version = "0.15", features = ["parallel"] }
+reqwest = { version = "0.13", default-features = false, features = [
+    "charset",
+    "form",
+    "http2",
+    "json",
+    "query",
+    "rustls",
+    "stream",
+    "system-proxy",
+] }
+eventsource-stream = "0.2"
+# No default features: schemas must never fetch remote references.
+jsonschema = { version = "0.67", default-features = false }
+url = { version = "2.5", features = ["serde"] }
+ipnet = "2.12"
+shlex = "2"
+
+# Data, time, identifiers
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+toml = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+chrono-tz = { version = "0.10", features = ["serde"] }
+croner = "5"
+uuid = { version = "1.30", features = ["serde", "v7"] }
+
+# Secrets
+chacha20poly1305 = "0.11"
+argon2 = "0.6"
+sha2 = "0.11"
+hmac = "0.13"
+rand = "0.10"
+subtle = "2.6"
+zeroize = "1.9"
+base64 = "0.23"
+hex = "0.4"
+rpassword = "8"
+
+# Errors, logs, command line, files
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+directories = "6"
+fs4 = { version = "1", features = ["sync"] }
+
+# Tests and benchmarks
+assert_cmd = "2"
+criterion = "0.8"
+insta = { version = "1", features = ["json"] }
+predicates = "3"
+proptest = "1"
+tempfile = "3"
+wiremock = "0.6"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+expect_used = "warn"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"

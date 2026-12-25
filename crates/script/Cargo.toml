@@ -1,0 +1,27 @@
+[package]
+name = "ironpipe-script"
+description = "QuickJS expressions and scripts for ironpipe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+ironpipe-core.workspace = true
+rquickjs.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+ironpipe-core = { workspace = true, features = ["testkit"] }
+
+[lints]
+workspace = true

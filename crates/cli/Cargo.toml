@@ -1,0 +1,42 @@
+[package]
+name = "ironpipe-cli"
+description = "The ironpipe command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ironpipe"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+ironpipe-ai.workspace = true
+ironpipe-core.workspace = true
+ironpipe-engine.workspace = true
+ironpipe-nodes.workspace = true
+ironpipe-script.workspace = true
+ironpipe-server.workspace = true
+ironpipe-store.workspace = true
+ironpipe-triggers.workspace = true
+rpassword.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+predicates.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true
