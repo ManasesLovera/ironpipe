@@ -366,7 +366,7 @@ fn parse_listen(raw: &str, key: &str) -> Result<SocketAddr, ConfigError> {
     })
 }
 
-fn parse_public_url(raw: &str, key: &str) -> Result<Url, ConfigError> {
+pub(crate) fn parse_public_url(raw: &str, key: &str) -> Result<Url, ConfigError> {
     let url = Url::parse(raw.trim()).map_err(|_| ConfigError::Invalid {
         key: key.to_owned(),
         message: format!("expected a URL like http://localhost:7878, got {raw:?}"),
