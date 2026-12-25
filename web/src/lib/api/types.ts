@@ -1,10 +1,13 @@
 /**
- * Types for the HTTP API in plan/ARCHITECTURE.md. Names follow the JSON on the
- * wire (snake_case). Times are UTC milliseconds.
+ * Types for the HTTP API in plan/ARCHITECTURE.md. Shapes follow the serde types
+ * in `crates/core`; where neither defines a response body, it is derived from the
+ * store records there.
  */
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
+/** RFC 3339 text in UTC, as chrono serializes it. */
+export type Timestamp = string;
 
 // Workflow format
 
@@ -68,11 +71,6 @@ export interface ErrorBody {
   };
 }
 
-export interface Page<T> {
-  items: T[];
-  next_cursor: string | null;
-}
-
 // Health, setup, and session
 
 export interface Health {
@@ -98,17 +96,19 @@ export interface Me {
 
 export interface Session {
   id: string;
-  created_at: number;
-  last_used_at: number;
-  user_agent: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  last_seen_at: Timestamp;
+  user_agent: string | null;
+  ip: string | null;
   current: boolean;
 }
 
 export interface ApiToken {
   id: string;
   name: string;
-  created_at: number;
-  last_used_at: number | null;
+  created_at: Timestamp;
+  last_used_at: Timestamp | null;
 }
 
 /** The value is returned only when the token is created. */
@@ -119,6 +119,11 @@ export interface CreatedApiToken extends ApiToken {
 // Step descriptors
 
 export type NodeGroup = "trigger" | "logic" | "action" | "ai";
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
 
 export type ParamKind =
   | {
@@ -136,9 +141,50 @@ export type ParamKind =
         | "duration"
         | "form_fields";
     }
-  | { type: "select"; options: { value: string; label: string }[] }
-  | { type: "list"; fields: ParamField[] }
-  | { type: "credential"; credential_type: string };
+  | { type: "select"; value: SelectOption[] }
+  | { type: "list"; value: ParamField[] }
+  | { type: "credential"; value: CredentialTypeName };
+
+// Stored parameter values ("Parameter values" in the architecture file)
+
+/** `KeyValue`: in order; names may repeat. `Duration` is whole milliseconds. */
+export type KeyValue = { name: string; value: string }[];
+
+export type ConditionOperator =
+  | "equals"
+  | "not_equals"
+  | "exists"
+  | "not_exists"
+  | "is_empty"
+  | "is_not_empty"
+  | "contains"
+  | "not_contains"
+  | "starts_with"
+  | "ends_with"
+  | "matches"
+  | "greater"
+  | "greater_or_equal"
+  | "less"
+  | "less_or_equal"
+  | "before"
+  | "after"
+  | "is_true"
+  | "is_false";
+
+export interface Conditions {
+  match: "all" | "any";
+  /** Unary operators ignore `right`. */
+  conditions: { left: Json; operator: ConditionOperator; right?: Json }[];
+}
+
+export interface FormFieldDefinition {
+  key: string;
+  label: string;
+  type: "text" | "long_text" | "email" | "number" | "date" | "select" | "checkbox";
+  required: boolean;
+  placeholder: string;
+  options: string[];
+}
 
 export interface ParamField {
   key: string;
@@ -153,7 +199,7 @@ export interface ParamField {
 }
 
 export interface NodeDescriptor {
-  node_type: string;
+  type: string;
   version: number;
   name: string;
   description: string;
@@ -167,28 +213,46 @@ export interface NodeDescriptor {
 
 // Workflows and versions
 
+export interface ValidationReport {
+  /** Block publishing and running. */
+  errors: Issue[];
+  warnings: Issue[];
+}
+
 export interface WorkflowSummary {
   id: string;
   name: string;
   revision: number;
   published_version_id: string | null;
   archived: boolean;
-  created_at: number;
-  updated_at: number;
-  last_run: { id: string; status: RunStatus; started_at: number } | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  last_run?: { id: string; status: RunStatus; started_at: Timestamp | null } | null;
 }
 
-export interface WorkflowDetail extends Omit<WorkflowSummary, "last_run"> {
+export interface WorkflowDetail {
+  id: string;
   draft: Workflow;
+  revision: number;
+  published_version_id: string | null;
+  archived: boolean;
+  created_at: Timestamp;
+  updated_at: Timestamp;
   /** Problems in the draft. Saving is allowed; publishing is not. */
-  issues: Issue[];
+  problems: ValidationReport;
+}
+
+export interface WorkflowPage {
+  workflows: WorkflowSummary[];
+  /** Matching rows on all pages. */
+  total: number;
 }
 
 export interface WorkflowQuery {
   search?: string;
-  sort?: "name" | "updated_at" | "created_at";
-  order?: "asc" | "desc";
-  cursor?: string;
+  archived?: boolean;
+  sort?: "updated" | "created" | "name";
+  offset?: number;
   limit?: number;
 }
 
@@ -202,12 +266,16 @@ export interface ExportedWorkflow extends Workflow {
   required_credential_types: string[];
 }
 
-export interface Version {
+export interface VersionSummary {
   id: string;
+  workflow_id: string;
   number: number;
   name: string;
   description: string;
-  created_at: number;
+  created_at: Timestamp;
+}
+
+export interface Version extends VersionSummary {
   definition: Workflow;
 }
 
@@ -220,20 +288,33 @@ export interface ManualRunRequest {
 
 export interface Listening {
   url: string;
-  expires_at: number;
+  expires_at: Timestamp;
 }
 
 // Runs
 
 export type RunStatus = "queued" | "running" | "waiting" | "success" | "failed" | "cancelled";
 export type StepStatus = "running" | "waiting" | "success" | "failed" | "skipped" | "cancelled";
-export type RunMode = "manual" | "webhook" | "schedule" | "form" | "chat" | "telegram" | "workflow_call" | "error";
+export type RunMode = "manual" | "test" | "published" | "error";
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
-export interface RunError {
+export interface LogEntry {
+  level: LogLevel;
+  message: string;
+}
+
+export interface NodeError {
   code: string;
   message: string;
+  retryable: boolean;
+  retry_after_ms?: number;
+  details?: Json;
+}
+
+export interface RunError {
+  /** The failed step, if one caused it. */
   node_id: string | null;
+  error: NodeError;
 }
 
 export interface RunSummary {
@@ -246,21 +327,26 @@ export interface RunSummary {
   status: RunStatus;
   parent_run_id: string | null;
   error: RunError | null;
-  started_at: number;
-  ended_at: number | null;
+  created_at: Timestamp;
+  started_at: Timestamp | null;
+  ended_at: Timestamp | null;
 }
 
-export interface RunStep {
+export interface StepSummary {
   node_id: string;
   seq: number;
   status: StepStatus;
+  /** Items per output. */
+  item_counts: Record<string, number>;
+  duration_ms: number | null;
+  error: NodeError | null;
+}
+
+export interface RunStep extends StepSummary {
   attempts: number;
-  /** Item count per output. */
-  items: Record<string, number>;
-  error: RunError | null;
-  logs: { level: LogLevel; message: string }[];
-  started_at: number;
-  ended_at: number | null;
+  logs: LogEntry[];
+  started_at: Timestamp | null;
+  ended_at: Timestamp | null;
 }
 
 export interface RunDetail extends RunSummary {
@@ -274,63 +360,68 @@ export interface StepData {
   output: PortMap | null;
 }
 
+export interface RunCursor {
+  created_at: Timestamp;
+  id: string;
+}
+
+export interface RunPage {
+  /** Newest first. */
+  runs: RunSummary[];
+  next: RunCursor | null;
+}
+
 export interface RunQuery {
   workflow_id?: string;
   status?: RunStatus;
-  cursor?: string;
+  mode?: RunMode;
+  /** Continue after `RunPage.next`. */
+  after_created_at?: Timestamp;
+  after_id?: string;
   limit?: number;
 }
 
-// Server-sent events
+// Server-sent events: each `data` is one of these, and the event name is `type`.
 
-export interface RunEventData {
-  snapshot: { run: RunDetail };
-  run_started: { run_id: string };
-  step_started: { node_id: string; seq: number };
-  step_log: { node_id: string; level: LogLevel; message: string };
-  step_text: { node_id: string; text: string };
-  step_finished: {
-    node_id: string;
-    status: StepStatus;
-    items: Record<string, number>;
-    duration_ms: number;
-    error: RunError | null;
-  };
-  run_waiting: { run_id: string };
-  run_finished: { status: RunStatus; error: RunError | null };
-}
+export type RunEventKind =
+  | { type: "snapshot"; status: RunStatus; steps: StepSummary[] }
+  | { type: "run_started" }
+  | { type: "step_started"; node_id: string; seq: number; attempt: number }
+  | { type: "step_log"; node_id: string; entry: LogEntry }
+  | { type: "step_text"; node_id: string; text: string }
+  | ({ type: "step_finished" } & StepSummary)
+  | { type: "run_waiting" }
+  | { type: "run_finished"; status: RunStatus; error: RunError | null };
 
-export type RunEventType = keyof RunEventData;
-export type RunEvent = {
-  [Type in RunEventType]: { id: number; type: Type; data: RunEventData[Type] };
-}[RunEventType];
+export type RunEventType = RunEventKind["type"];
+export type RunEvent = { id: number; run_id: string; at: Timestamp } & RunEventKind;
 
 // Credentials, variables, settings, and tools
 
+export type CredentialTypeName = "basic" | "bearer" | "header" | "ai" | "telegram";
+
 export interface CredentialType {
-  type: string;
+  type: CredentialTypeName;
   name: string;
   fields: { key: string; label: string; secret: boolean; required: boolean; help: string | null }[];
   testable: boolean;
 }
 
-/** Secret values are never returned. */
+/** Every field is treated as secret, so values are never returned. */
 export interface Credential {
   id: string;
   name: string;
-  type: string;
-  /** Values of fields that are not secret. */
-  fields: Record<string, string>;
-  secrets_set: string[];
+  type: CredentialTypeName;
+  fields_set: string[];
   used_by: { id: string; name: string }[];
-  created_at: number;
-  updated_at: number;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface CredentialInput {
   name: string;
-  type: string;
-  /** A secret left out on update keeps its old value. */
+  type: CredentialTypeName;
+  /** A field left out on update keeps its old value. */
   data: Record<string, string>;
 }
 
@@ -369,5 +460,5 @@ export interface SchedulePreviewRequest {
 }
 
 export interface SchedulePreview {
-  next: number[];
+  next: Timestamp[];
 }

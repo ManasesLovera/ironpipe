@@ -142,3 +142,13 @@
     stroke-width: 1.75;
   }
 }
+
+/* Also covers animation utilities that do not use the duration tokens. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

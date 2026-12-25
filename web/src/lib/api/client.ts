@@ -35,7 +35,7 @@ export const api = {
   nodeTypes: (signal?: AbortSignal) => get<T.NodeDescriptor[]>("/api/node-types", signal),
 
   workflows: (query?: T.WorkflowQuery, signal?: AbortSignal) =>
-    get<T.Page<T.WorkflowSummary>>("/api/workflows", signal, query),
+    get<T.WorkflowPage>("/api/workflows", signal, query),
   createWorkflow: (draft: T.Workflow) => post<T.WorkflowDetail>("/api/workflows", { draft }),
   workflow: (workflowId: string, signal?: AbortSignal) =>
     get<T.WorkflowDetail>(workflow(workflowId), signal),
@@ -48,12 +48,12 @@ export const api = {
   exportWorkflow: (workflowId: string, signal?: AbortSignal) =>
     get<T.ExportedWorkflow>(`${workflow(workflowId)}/export`, signal),
   validateWorkflow: (draft: T.Workflow) =>
-    post<{ issues: T.Issue[] }>("/api/workflows/validate", { draft }),
+    post<T.ValidationReport>("/api/workflows/validate", { draft }),
   publishWorkflow: (workflowId: string, name: string, description: string) =>
-    post<T.Version>(`${workflow(workflowId)}/publish`, { name, description }),
+    post<T.VersionSummary>(`${workflow(workflowId)}/publish`, { name, description }),
   unpublishWorkflow: (workflowId: string) => post(`${workflow(workflowId)}/unpublish`),
   versions: (workflowId: string, signal?: AbortSignal) =>
-    get<T.Version[]>(`${workflow(workflowId)}/versions`, signal),
+    get<T.VersionSummary[]>(`${workflow(workflowId)}/versions`, signal),
   restoreVersion: (workflowId: string, versionId: string) =>
     post<T.WorkflowDetail>(`${workflow(workflowId)}/versions/${id(versionId)}/restore`),
   runWorkflow: (workflowId: string, body: T.ManualRunRequest = {}) =>
@@ -63,7 +63,7 @@ export const api = {
   stopListening: (workflowId: string) => del(`${workflow(workflowId)}/listen`),
 
   runs: (query?: T.RunQuery, signal?: AbortSignal) =>
-    get<T.Page<T.RunSummary>>("/api/runs", signal, query),
+    get<T.RunPage>("/api/runs", signal, query),
   run: (runId: string, signal?: AbortSignal) => get<T.RunDetail>(run(runId), signal),
   deleteRun: (runId: string) => del(run(runId)),
   stepData: (runId: string, nodeId: string, signal?: AbortSignal) =>

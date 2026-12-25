@@ -64,7 +64,7 @@ export function DataTable<Row>({
                   {column.sortValue ? (
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1 rounded-sm font-medium hover:text-foreground"
+                      className="inline-flex h-6 items-center gap-1 rounded-sm font-medium hover:text-foreground"
                       onClick={() => setSort({ id: column.id, descending: active ? !active.descending : false })}
                     >
                       {column.header}

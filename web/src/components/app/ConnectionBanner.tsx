@@ -40,7 +40,7 @@ export function ConnectionBanner() {
 
   // The live region stays mounted so that its message is announced.
   return (
-    <div role="status" className="fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4 empty:hidden">
+    <div role="status" className="pointer-events-none fixed inset-x-0 top-[60px] z-[60] flex justify-center px-4 empty:hidden">
       {lost && (
         <div className="pointer-events-auto flex items-center gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 shadow-(--shadow-overlay)">
           <WifiOffIcon aria-hidden className="size-4 shrink-0 text-failed" />

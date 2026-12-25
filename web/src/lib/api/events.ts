@@ -61,21 +61,19 @@ export function followRun(runId: string, options: RunStreamOptions): () => void 
     for (const type of Object.keys(TYPES) as RunEventType[]) {
       current.addEventListener(type, (message: MessageEvent<string>) => {
         if (stopped || current !== source) return;
-        const eventId = Number(message.lastEventId);
-        if (type !== "snapshot" && eventId <= lastId) return;
-        lastId = eventId;
-        let data: unknown;
+        let event: RunEvent;
         try {
-          data = JSON.parse(message.data);
+          event = JSON.parse(message.data) as RunEvent;
         } catch {
           reconnect(); // A damaged event: start again from a fresh snapshot.
           return;
         }
-        const event = { id: eventId, type, data } as RunEvent;
+        if (type !== "snapshot" && event.id <= lastId) return;
+        lastId = event.id;
         onEvent(event);
         if (
           event.type === "run_finished" ||
-          (event.type === "snapshot" && FINISHED.includes(event.data.run.status))
+          (event.type === "snapshot" && FINISHED.includes(event.status))
         ) {
           // Otherwise EventSource would reconnect when the server closes the stream.
           stop();

@@ -41,8 +41,8 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
       >
         <DialogTitle className="sr-only">Commands</DialogTitle>
         <DialogDescription className="sr-only">Search for a page or an action.</DialogDescription>
-        <Command>
-          <CommandInput placeholder="Search commands" aria-label="Search commands" />
+        <Command label="Search commands">
+          <CommandInput placeholder="Search commands" />
           <CommandList>
             <CommandEmpty>No matching command.</CommandEmpty>
             {[...groups].map(([heading, items]) => (

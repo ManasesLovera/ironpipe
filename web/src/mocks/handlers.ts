@@ -14,7 +14,8 @@ export function error(status: number, code: string, message: string, issues: T.I
 
 const noContent = () => new HttpResponse(null, { status: 204 });
 const notFound = () => error(404, "not_found", "That item no longer exists.");
-const page = <Value>(items: Value[]): T.Page<Value> => ({ items, next_cursor: null });
+const now = () => new Date().toISOString();
+const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
 const body = async <Value>(request: Request) => (await request.json()) as Value;
 
@@ -35,23 +36,30 @@ const runById = (id?: string) => data.runs.find((r) => r.id === id);
 
 function summary(workflow: T.WorkflowDetail): T.WorkflowSummary {
   const last = data.runs.find((r) => r.workflow_id === workflow.id);
-  const { id, name, revision, published_version_id, archived, created_at, updated_at } = workflow;
+  const { id, draft, revision, published_version_id, archived, created_at, updated_at } = workflow;
   return {
-    id, name, revision, published_version_id, archived, created_at, updated_at,
+    id, name: draft.name, revision, published_version_id, archived, created_at, updated_at,
     last_run: last ? { id: last.id, status: last.status, started_at: last.started_at } : null,
   };
 }
 
 function runSummary(run: T.RunDetail): T.RunSummary {
-  const { id, workflow_id, workflow_name, version_id, trigger_node, mode, status, parent_run_id, error, started_at, ended_at } = run;
-  return { id, workflow_id, workflow_name, version_id, trigger_node, mode, status, parent_run_id, error, started_at, ended_at };
+  const { id, workflow_id, workflow_name, version_id, trigger_node, mode, status, parent_run_id, error, created_at, started_at, ended_at } = run;
+  return { id, workflow_id, workflow_name, version_id, trigger_node, mode, status, parent_run_id, error, created_at, started_at, ended_at };
+}
+
+function stepSummary({ node_id, seq, status, item_counts, duration_ms, error }: T.RunStep): T.StepSummary {
+  return { node_id, seq, status, item_counts, duration_ms, error };
+}
+
+function versionSummary({ id, workflow_id, number, name, description, created_at }: T.Version): T.VersionSummary {
+  return { id, workflow_id, number, name, description, created_at };
 }
 
 function addWorkflow(draft: T.Workflow) {
-  const now = Date.now();
   const workflow: T.WorkflowDetail = {
-    id: newId("wf"), name: draft.name, draft, revision: 1, published_version_id: null,
-    archived: false, created_at: now, updated_at: now, issues: [],
+    id: newId("wf"), draft, revision: 1, published_version_id: null, archived: false,
+    created_at: now(), updated_at: now(), problems: { errors: [], warnings: [] },
   };
   data.workflows.push(workflow);
   return workflow;
@@ -60,9 +68,9 @@ function addWorkflow(draft: T.Workflow) {
 function addRun(source: T.RunDetail | undefined, workflow: T.WorkflowDetail) {
   const run: T.RunDetail = {
     ...structuredClone(source ?? data.runs[0]!),
-    id: newId("run"), workflow_id: workflow.id, workflow_name: workflow.name,
+    id: newId("run"), workflow_id: workflow.id, workflow_name: workflow.draft.name,
     definition: workflow.draft, mode: "manual", status: "success", error: null,
-    started_at: Date.now(), ended_at: Date.now() + 200, steps: [],
+    created_at: now(), started_at: now(), ended_at: later(200), steps: [],
   };
   data.runs.unshift(run);
   return run;
@@ -73,40 +81,36 @@ function withWorkflow(id: string | undefined, respond: (w: T.WorkflowDetail) => 
   return workflow ? respond(workflow) : notFound();
 }
 
-function saveCredential(input: T.CredentialInput, existing?: T.Credential) {
-  const fields: Record<string, string> = {};
-  const secrets = new Set(existing?.secrets_set);
-  const type = data.credentialTypes.find((t) => t.type === input.type);
-  for (const [key, value] of Object.entries(input.data)) {
-    if (type?.fields.find((f) => f.key === key)?.secret) secrets.add(key);
-    else fields[key] = value;
-  }
+function saveCredential(input: T.CredentialInput, existing?: T.Credential): T.Credential {
   return {
-    id: existing?.id ?? newId("cred"), name: input.name, type: input.type, fields,
-    secrets_set: [...secrets], used_by: existing?.used_by ?? [],
-    created_at: existing?.created_at ?? Date.now(), updated_at: Date.now(),
-  } satisfies T.Credential;
+    id: existing?.id ?? newId("cred"), name: input.name, type: input.type,
+    fields_set: [...new Set([...(existing?.fields_set ?? []), ...Object.keys(input.data)])],
+    used_by: existing?.used_by ?? [], created_at: existing?.created_at ?? now(), updated_at: now(),
+  };
 }
 
-const events = sse<{ [Type in T.RunEventType]: T.RunEventData[Type] }>(
+const events = sse<Record<T.RunEventType, T.RunEvent>>(
   "/api/runs/:runId/events",
   ({ client, params }) => {
     const run = runById(params.runId as string);
     if (!run || session !== "signed-in") return client.close();
     let id = 0;
-    const send = <Type extends T.RunEventType>(event: Type, payload: T.RunEventData[Type]) =>
-      client.send({ id: String(++id), event, data: payload } as Parameters<typeof client.send>[0]);
+    const send = (kind: T.RunEventKind) => {
+      const event: T.RunEvent = { id: ++id, run_id: run.id, at: now(), ...kind };
+      client.send({ id: String(event.id), event: event.type, data: event } as Parameters<typeof client.send>[0]);
+    };
 
-    send("snapshot", { run });
-    if (run.status === "waiting") return send("run_waiting", { run_id: run.id });
+    send({ type: "snapshot", status: run.status, steps: run.steps.map(stepSummary) });
+    if (run.status === "waiting") return send({ type: "run_waiting" });
     if (run.status !== "running") return client.close();
 
-    const node_id = run.steps.at(-1)?.node_id ?? "";
-    setTimeout(() => send("step_text", { node_id, text: "Sales rose 4% " }), 500);
-    setTimeout(() => send("step_log", { node_id, level: "info", message: "Model replied" }), 900);
+    const step = run.steps.at(-1)!;
+    const { node_id, seq } = step;
+    setTimeout(() => send({ type: "step_text", node_id, text: "Sales rose 4% " }), 500);
+    setTimeout(() => send({ type: "step_log", node_id, entry: { level: "info", message: "Model replied" } }), 900);
     setTimeout(() => {
-      send("step_finished", { node_id, status: "success", items: { main: 1 }, duration_ms: 1400, error: null });
-      send("run_finished", { status: "success", error: null });
+      send({ type: "step_finished", node_id, seq, status: "success", item_counts: { main: 1 }, duration_ms: 1400, error: null });
+      send({ type: "run_finished", status: "success", error: null });
     }, 1400);
   },
 );
@@ -144,7 +148,7 @@ export const handlers = [
   route("get", "/api/tokens", () => HttpResponse.json(data.tokens)),
   route("post", "/api/tokens", async ({ request }) => {
     const { name } = await body<{ name: string }>(request);
-    const token = { id: newId("tok"), name, created_at: Date.now(), last_used_at: null };
+    const token = { id: newId("tok"), name, created_at: now(), last_used_at: null };
     data.tokens.push(token);
     return HttpResponse.json({ ...token, value: "mock-token-shown-once" }, { status: 201 });
   }),
@@ -157,8 +161,8 @@ export const handlers = [
 
   route("get", "/api/workflows", ({ request }) => {
     const search = new URL(request.url).searchParams.get("search")?.toLowerCase() ?? "";
-    const found = data.workflows.filter((w) => !w.archived && w.name.toLowerCase().includes(search));
-    return HttpResponse.json(page(found.map(summary)));
+    const found = data.workflows.filter((w) => !w.archived && w.draft.name.toLowerCase().includes(search));
+    return HttpResponse.json({ workflows: found.map(summary), total: found.length });
   }),
   route("post", "/api/workflows", async ({ request }) =>
     HttpResponse.json(addWorkflow((await body<{ draft: T.Workflow }>(request)).draft), { status: 201 }),
@@ -172,7 +176,7 @@ export const handlers = [
     }
     return HttpResponse.json({ workflow: addWorkflow(file), required_credential_types: [] }, { status: 201 });
   }),
-  route("post", "/api/workflows/validate", () => HttpResponse.json({ issues: [] })),
+  route("post", "/api/workflows/validate", () => HttpResponse.json({ errors: [], warnings: [] })),
   route("get", "/api/workflows/:id", ({ params }) => withWorkflow(params.id, (w) => HttpResponse.json(w))),
   route("put", "/api/workflows/:id", async ({ request, params }) => {
     const { revision, draft } = await body<{ revision: number; draft: T.Workflow }>(request);
@@ -180,7 +184,7 @@ export const handlers = [
       if (revision !== w.revision) {
         return error(409, "revision_conflict", `Someone else saved revision ${w.revision}. Reload to continue.`);
       }
-      Object.assign(w, { draft, name: draft.name, revision: revision + 1, updated_at: Date.now() });
+      Object.assign(w, { draft, revision: revision + 1, updated_at: now() });
       return HttpResponse.json(w);
     });
   }),
@@ -192,7 +196,7 @@ export const handlers = [
   ),
   route("post", "/api/workflows/:id/duplicate", ({ params }) =>
     withWorkflow(params.id, (w) =>
-      HttpResponse.json(addWorkflow({ ...structuredClone(w.draft), name: `${w.name} copy` }), { status: 201 }),
+      HttpResponse.json(addWorkflow({ ...structuredClone(w.draft), name: `${w.draft.name} copy` }), { status: 201 }),
     ),
   ),
   route("get", "/api/workflows/:id/export", ({ params }) =>
@@ -201,11 +205,11 @@ export const handlers = [
   route("post", "/api/workflows/:id/publish", async ({ request, params }) => {
     const { name, description } = await body<{ name: string; description: string }>(request);
     return withWorkflow(params.id, (w) => {
-      const number = data.versions.filter((v) => v.id.startsWith(`${w.id}_`)).length + 1;
-      const version = { id: `${w.id}_v${number}`, number, name, description, created_at: Date.now(), definition: structuredClone(w.draft) };
-      data.versions.push(version);
-      w.published_version_id = version.id;
-      return HttpResponse.json(version);
+      const number = data.versions.filter((v) => v.workflow_id === w.id).length + 1;
+      const summary = { id: `${w.id}_v${number}`, workflow_id: w.id, number, name, description, created_at: now() };
+      data.versions.push({ ...summary, definition: structuredClone(w.draft) });
+      w.published_version_id = summary.id;
+      return HttpResponse.json(summary);
     });
   }),
   route("post", "/api/workflows/:id/unpublish", ({ params }) =>
@@ -216,7 +220,9 @@ export const handlers = [
   ),
   route("get", "/api/workflows/:id/versions", ({ params }) =>
     withWorkflow(params.id, (w) =>
-      HttpResponse.json(data.versions.filter((v) => v.id.startsWith(`${w.id}_`)).reverse()),
+      HttpResponse.json(
+        data.versions.filter((v) => v.workflow_id === w.id).map(versionSummary).reverse(),
+      ),
     ),
   ),
   route("post", "/api/workflows/:id/versions/:version/restore", ({ params }) =>
@@ -233,7 +239,7 @@ export const handlers = [
   ),
   route("post", "/api/workflows/:id/listen", ({ params }) =>
     withWorkflow(params.id, () =>
-      HttpResponse.json({ url: "http://localhost:7878/hook-test/orders", expires_at: Date.now() + 120_000 }),
+      HttpResponse.json({ url: "http://localhost:7878/hook-test/orders", expires_at: later(120_000) }),
     ),
   ),
   route("delete", "/api/workflows/:id/listen", noContent),
@@ -245,7 +251,7 @@ export const handlers = [
         (!query.get("workflow_id") || r.workflow_id === query.get("workflow_id")) &&
         (!query.get("status") || r.status === query.get("status")),
     );
-    return HttpResponse.json(page(found.map(runSummary)));
+    return HttpResponse.json({ runs: found.map(runSummary), next: null });
   }),
   route("get", "/api/runs/:id", ({ params }) => {
     const run = runById(params.id);
@@ -266,7 +272,7 @@ export const handlers = [
   route("post", "/api/runs/:id/cancel", ({ params }) => {
     const run = runById(params.id);
     if (!run) return notFound();
-    Object.assign(run, { status: "cancelled", ended_at: Date.now() });
+    Object.assign(run, { status: "cancelled", ended_at: now() });
     return noContent();
   }),
   route("post", "/api/runs/:id/retry", ({ params }) => {
@@ -315,7 +321,7 @@ export const handlers = [
   }),
   route("post", "/api/expressions/preview", () => HttpResponse.json({ ok: true, value: "The site is down" })),
   route("post", "/api/schedules/preview", () =>
-    HttpResponse.json({ next: [1, 2, 3].map((day) => Date.now() + day * 86_400_000) }),
+    HttpResponse.json({ next: [1, 2, 3].map((day) => later(day * 86_400_000)) }),
   ),
   route("post", "/api/import/curl", async ({ request }) => {
     const { command } = await body<{ command: string }>(request);
