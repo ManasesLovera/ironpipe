@@ -31,7 +31,7 @@ without waiting for the rest of the earlier wave.
 | [10](tasks/10-web-foundation.md) | Web design system and app shell | 2 | 01 | `feat/10-web-design-system-and-app-shell` | done |
 | [03](tasks/03-script-engine.md) | QuickJS script engine | 3 | 02 | `feat/03-script-engine` | todo |
 | [04](tasks/04-sqlite-store.md) | SQLite storage | 3 | 02 | `feat/04-sqlite-store` | todo |
-| [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-engine` | todo |
+| [05](tasks/05-engine.md) | Workflow execution engine | 3 | 02 | `feat/05-workflow-execution-engine` | done |
 | [06](tasks/06-logic-nodes.md) | Trigger and logic steps | 3 | 02 | `feat/06-logic-nodes` | todo |
 | [07](tasks/07-script-node.md) | JavaScript step | 3 | 02 | `feat/07-javascript-step` | done |
 | [08](tasks/08-http-node.md) | HTTP Request step | 3 | 02 | `feat/08-http-node` | todo |
