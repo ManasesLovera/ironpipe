@@ -355,7 +355,7 @@ function RunDetailContent({
             <CircleXIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-failed" />
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-failed">
-                Failed at {failure.name}
+                {failure.name ? `Failed at ${failure.name}` : "Run failed"}
               </p>
               <p className="mt-0.5 text-sm break-words text-foreground">
                 {failure.error.message}

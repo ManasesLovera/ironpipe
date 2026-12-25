@@ -34,6 +34,7 @@ import {
   formatSpan,
   hasActiveRun,
   hasFilters,
+  IDLE_POLL_MS,
   LIVE_POLL_MS,
   matchesFilters,
   MODE_LABELS,
@@ -192,10 +193,12 @@ export function RunListPage({ workflowId }: { workflowId?: string }) {
       ),
     initialPageParam: null as RunCursor | null,
     getNextPageParam: (last) => last.next,
+    // Keep polling while mounted (React Query pauses in background tabs), so
+    // new runs appear and finishing runs update even when filters hide active ones.
     refetchInterval: (query) => {
       if (query.state.error) return false;
       const runs = query.state.data?.pages.flatMap((page) => page.runs) ?? [];
-      return hasActiveRun(runs) ? LIVE_POLL_MS : false;
+      return hasActiveRun(runs) ? LIVE_POLL_MS : IDLE_POLL_MS;
     },
   });
 

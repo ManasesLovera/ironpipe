@@ -281,6 +281,47 @@ describe("run lists", () => {
     expect(requests[1]!.searchParams.get("after_created_at")).toBeTruthy();
   });
 
+  it("polls an idle list so a new run appears without Refresh", async () => {
+    const base = storedRun("run_ok");
+    const makeSummary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
+      id: base.id,
+      workflow_id: base.workflow_id,
+      workflow_name: base.workflow_name,
+      version_id: base.version_id,
+      trigger_node: base.trigger_node,
+      mode: base.mode,
+      status: base.status,
+      parent_run_id: base.parent_run_id,
+      error: base.error,
+      created_at: base.created_at,
+      started_at: base.started_at,
+      ended_at: base.ended_at,
+      ...overrides,
+    });
+    let rows: RunSummary[] = [makeSummary()];
+    server.use(http.get("/api/runs", () => HttpResponse.json({ runs: rows, next: null })));
+    open("/runs");
+    await screen.findByRole("link", { name: "Open run run_ok" });
+    expect(screen.queryByRole("link", { name: "Open run run_new" })).not.toBeInTheDocument();
+
+    rows = [
+      makeSummary({
+        id: "run_new",
+        status: "running",
+        mode: "published",
+        created_at: "2026-12-25T14:00:00.000Z",
+        started_at: "2026-12-25T14:00:00.000Z",
+        ended_at: null,
+      }),
+      ...rows,
+    ];
+    await waitFor(
+      () => expect(screen.getByRole("link", { name: "Open run run_new" })).toBeInTheDocument(),
+      { timeout: 9000 },
+    );
+    expect(screen.getByText("Running")).toBeInTheDocument();
+  });
+
   it("updates the list live while a run is active", async () => {
     let status: RunStatus = "running";
     const base = storedRun("run_live");
@@ -327,6 +368,30 @@ describe("run detail", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Changed step")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Changed draft" })).not.toBeInTheDocument();
+  });
+
+  it("shows a run-level failure without a failed step", async () => {
+    const base = storedRun("run_ok");
+    const run: RunDetail = {
+      ...base,
+      id: "run_timeout",
+      status: "failed",
+      error: {
+        node_id: null,
+        error: { code: "run_timeout", message: "The run timed out.", retryable: false },
+      },
+    };
+    server.use(http.get("/api/runs/run_timeout", () => HttpResponse.json(run)));
+    open("/runs/run_timeout");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Run failed");
+    expect(alert).toHaveTextContent("The run timed out.");
+    expect(alert).toHaveTextContent("run_timeout");
+    expect(alert).not.toHaveTextContent("Unknown step");
+    expect(screen.queryByRole("button", { name: "Show step" })).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("group", { name: /Chat message, Chat message step, Success/ }),
+    ).toBeInTheDocument();
   });
 
   it("puts the failed step and its message first, with timeline, logs, and data", async () => {

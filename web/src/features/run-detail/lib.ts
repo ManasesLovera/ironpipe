@@ -23,6 +23,8 @@ import type {
 export const RUN_PAGE_SIZE = 50;
 /** How often a list with an active run asks for the first page again. */
 export const LIVE_POLL_MS = 2000;
+/** How often an idle list looks for newly started or finished runs. */
+export const IDLE_POLL_MS = 5000;
 /** How many 100-row pages are scanned looking for child runs. */
 export const CHILD_SCAN_PAGES = 5;
 export const REMOVED_DATA_NOTICE =
@@ -189,25 +191,35 @@ export function triggerName(
 }
 
 export interface RunFailure {
+  /** Null for a run-level failure, or when the named step is no longer in the definition. */
   nodeId: string | null;
-  name: string;
+  /** The failed step's name, or null for a run-level failure. */
+  name: string | null;
   error: NodeError;
 }
 
-/** The failed step and its error, from the run or else its first failed step. */
+/**
+ * The failed step and its error, from the run or else its first failed step.
+ * Run-level errors such as a timeout have no step, so both step fields are null.
+ */
 export function failureOf(run: RunDetail): RunFailure | null {
-  if (run.error) {
+  const error = run.error;
+  if (error) {
+    const step = error.node_id
+      ? run.definition.nodes.find((node) => node.id === error.node_id)
+      : undefined;
     return {
-      nodeId: run.error.node_id,
-      name: nodeName(run.definition, run.error.node_id),
-      error: run.error.error,
+      nodeId: step?.id ?? null,
+      name: step?.name ?? null,
+      error: error.error,
     };
   }
   const failed = run.steps.find((step) => step.status === "failed" && step.error);
   if (!failed?.error) return null;
+  const step = run.definition.nodes.find((node) => node.id === failed.node_id);
   return {
-    nodeId: failed.node_id,
-    name: nodeName(run.definition, failed.node_id),
+    nodeId: step?.id ?? null,
+    name: step?.name ?? null,
     error: failed.error,
   };
 }

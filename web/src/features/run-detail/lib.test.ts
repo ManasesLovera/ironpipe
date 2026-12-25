@@ -171,6 +171,30 @@ describe("failure and default selection", () => {
     expect(defaultStepId(run)).toBe("c");
   });
 
+  it("reports a run-level failure without a step", () => {
+    const error = { code: "run_timeout", message: "The run timed out.", retryable: false };
+    const run = detail({
+      status: "failed",
+      error: { node_id: null, error },
+      steps: [step("a")],
+    });
+    expect(failureOf(run)).toEqual({ nodeId: null, name: null, error });
+    expect(defaultStepId(run)).toBe("a");
+  });
+
+  it("treats an error naming a step missing from the definition as run-level", () => {
+    const error = { code: "run_timeout", message: "The run timed out.", retryable: false };
+    const stepError = { code: "start_failed", message: "Could not start the step.", retryable: false };
+    const run = detail({
+      status: "failed",
+      error: { node_id: "gone", error },
+      steps: [step("a"), step("b", { seq: 2, status: "failed", error: stepError })],
+    });
+    expect(failureOf(run)).toEqual({ nodeId: null, name: null, error });
+    // Selection still lands on the failed step that exists.
+    expect(defaultStepId(run)).toBe("b");
+  });
+
   it("finds a failed step even when the run error is missing", () => {
     const error = { code: "bad", message: "Nope.", retryable: false };
     const run = detail({
