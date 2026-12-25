@@ -343,7 +343,24 @@ impl Inner {
             ironpipe_core::SaveRuns::Failed => status != RunStatus::Failed,
             ironpipe_core::SaveRuns::None => true,
         };
-        if discard && let Err(error) = self.services.store.delete_run(frame.run_id).await {
+        // A child run stays while its parent is still active: the parent may be about to
+        // save its wait for this child, or may be waiting for more children and needs
+        // this child's result when it resumes.
+        let parent_active = match frame.parent_run {
+            Some(parent) => match self.services.store.load_run(parent).await {
+                Ok(Some(state)) => !state.run.status.is_terminal(),
+                Ok(None) => false,
+                Err(error) => {
+                    tracing::warn!(run = %frame.run_id, %error, "could not read the parent run");
+                    true
+                }
+            },
+            None => false,
+        };
+        if discard
+            && !parent_active
+            && let Err(error) = self.services.store.delete_run(frame.run_id).await
+        {
             tracing::warn!(run = %frame.run_id, %error, "could not delete the finished run");
         }
         frame.emit(RunEventKind::RunFinished {
@@ -580,12 +597,16 @@ impl Inner {
             }
         }
         let output = suspend::last_output(&state.steps);
+        let result = RunResult {
+            status: RunStatus::Cancelled,
+            output,
+            error: None,
+        };
+        if state.run.run.parent.is_some() {
+            crate::subworkflow::notify_parent_locked(self, run, &result).await;
+        }
         if let Some(reporter) = self.take_reporter(run) {
-            reporter.finish(Ok(RunResult {
-                status: RunStatus::Cancelled,
-                output,
-                error: None,
-            }));
+            reporter.finish(Ok(result));
         }
         self.channel(run, false).emit(
             now,

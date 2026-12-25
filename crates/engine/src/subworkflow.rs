@@ -259,11 +259,19 @@ async fn child_results(
             continue;
         }
         let Some(state) = inner.services.store.load_run(child).await? else {
+            // A child is kept until its waiting parent ends, so this only happens when
+            // the run was deleted on purpose. Report it as missing, not as cancelled.
             results.push(ChildResult {
                 run_id: child,
-                status: RunStatus::Cancelled,
+                status: RunStatus::Failed,
                 output: Vec::new(),
-                error: None,
+                error: Some(ironpipe_core::RunError {
+                    node_id: None,
+                    error: NodeError::new(
+                        "child_missing",
+                        "The called workflow's run was not found.",
+                    ),
+                }),
             });
             continue;
         };
@@ -359,10 +367,11 @@ pub(crate) async fn ready_child_jobs(inner: &Inner, state: &RunState) -> Vec<Pen
         }
     };
     let mut jobs = Vec::new();
-    for suspension in suspensions {
+    for suspension in suspensions.iter() {
         if suspension.claimed_at.is_some()
             || suspension.cancelled_at.is_some()
             || suspension.child_run_ids.is_empty()
+            || !crate::suspend::is_latest_for_node(suspension, &suspensions)
         {
             continue;
         }

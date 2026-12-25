@@ -2,6 +2,7 @@
 //! store.
 
 mod crash;
+mod fixes;
 mod harness;
 mod recovery;
 mod resume;

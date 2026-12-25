@@ -153,37 +153,75 @@ fn run_timeout_error(timeout_ms: u64) -> RunError {
     }
 }
 
-/// Active time the stored steps already took. A run's timeout counts active time, not
-/// time spent waiting, so the time each claimed suspension spent waiting is taken out
-/// again. Time between retries is not subtracted.
-fn active_consumed(stored: &RunState, waited: Duration) -> Duration {
-    let mut total: u64 = 0;
-    for step in &stored.steps {
-        let (Some(start), Some(end)) = (step.started_at, step.ended_at) else {
-            continue;
-        };
-        let ms = (end - start).num_milliseconds();
-        if let Ok(ms) = u64::try_from(ms) {
-            total = total.saturating_add(ms);
-        }
-    }
-    let waited = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX);
-    Duration::from_millis(total.saturating_sub(waited))
+/// Milliseconds from `from` to `to`, or zero when `to` is not after `from`.
+fn ms_between(from: DateTime<Utc>, to: DateTime<Utc>) -> u64 {
+    let ms = (to - from).num_milliseconds();
+    u64::try_from(ms.max(0)).unwrap_or(0)
 }
 
-/// How long the claimed suspensions of a run were waiting.
-async fn waited_time(frame: &RunFrame) -> Duration {
-    let Ok(suspensions) = frame.services.store.list_suspensions(frame.run_id).await else {
-        return Duration::ZERO;
-    };
+/// Milliseconds of the span `start..cut` that the interval `from..to` covers.
+fn overlap_ms(
+    start: DateTime<Utc>,
+    cut: DateTime<Utc>,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> u64 {
+    let begin = start.max(from);
+    let end = cut.min(to);
+    if end > begin {
+        ms_between(begin, end)
+    } else {
+        0
+    }
+}
+
+/// Active time a run already spent, for a resumed or recovered run.
+///
+/// A finished step counts from its start to its end, without the time its suspensions
+/// waited between creation and claim. A step that is still waiting, or that a crash
+/// interrupted in the middle of a wait, counts from its start to the creation of its
+/// latest suspension, again without earlier waits. A run timeout counts active time,
+/// not time spent waiting. Time spent between retries is not tracked.
+fn active_consumed(
+    stored: &RunState,
+    suspensions: &[ironpipe_core::store::Suspension],
+) -> Duration {
     let mut total: u64 = 0;
-    for suspension in suspensions {
-        if let Some(claimed) = suspension.claimed_at {
-            let ms = (claimed - suspension.created_at).num_milliseconds();
-            if let Ok(ms) = u64::try_from(ms) {
-                total = total.saturating_add(ms);
+    for step in &stored.steps {
+        let Some(start) = step.started_at else {
+            continue;
+        };
+        let waits: Vec<&ironpipe_core::store::Suspension> = suspensions
+            .iter()
+            .filter(|suspension| suspension.node_id == step.node_id)
+            .collect();
+        let cut = match step.ended_at {
+            Some(end) => end,
+            None => {
+                let Some(latest) = waits
+                    .iter()
+                    .filter(|suspension| suspension.cancelled_at.is_none())
+                    .map(|suspension| suspension.created_at)
+                    .max()
+                else {
+                    continue;
+                };
+                latest
             }
+        };
+        if cut <= start {
+            continue;
         }
+        let span = ms_between(start, cut);
+        let waited: u64 = waits
+            .iter()
+            .filter_map(|suspension| {
+                suspension
+                    .claimed_at
+                    .map(|claimed| overlap_ms(start, cut, suspension.created_at, claimed))
+            })
+            .sum();
+        total = total.saturating_add(span.saturating_sub(waited));
     }
     Duration::from_millis(total)
 }
@@ -236,9 +274,13 @@ async fn execute(frame: Arc<RunFrame>, spec: RunSpec, stored: Option<RunState>) 
         (false, _) => None,
         (true, None) => Some(Duration::from_millis(settings.timeout_ms)),
         (true, Some(state)) => {
-            let waited = waited_time(&frame).await;
+            let suspensions = services
+                .store
+                .list_suspensions(frame.run_id)
+                .await
+                .unwrap_or_default();
             let total = Duration::from_millis(settings.timeout_ms);
-            Some(total.saturating_sub(active_consumed(state, waited)))
+            Some(total.saturating_sub(active_consumed(state, &suspensions)))
         }
     };
     let info = RunInfo {
@@ -392,6 +434,8 @@ struct Driver {
     position: HashMap<String, usize>,
     /// Safe steps a crash interrupted, waiting for their rerun to start.
     held: BTreeSet<usize>,
+    /// Resumes that arrived before their step's task reported that it waits.
+    deferred: HashMap<usize, Vec<PendingStart>>,
 }
 
 impl Driver {
@@ -427,6 +471,7 @@ impl Driver {
             input,
             position,
             held: BTreeSet::new(),
+            deferred: HashMap::new(),
         };
         for at in 0..count {
             if driver.waiting[at] == 0 && !driver.plan.nodes[at].reused {
@@ -616,6 +661,7 @@ impl Driver {
     /// Runs the graph to its end, or until the run is cancelled, out of time, or all
     /// that is left waits.
     async fn drive(&mut self, budget: Option<Duration>, initial: Vec<PendingStart>) -> End {
+        let deadline = budget.map(|budget| tokio::time::Instant::now() + budget);
         let timer = async {
             match budget {
                 Some(budget) => tokio::time::sleep(budget).await,
@@ -635,16 +681,31 @@ impl Driver {
                     break 'drive end;
                 }
             }
+            // Cancellation and the deadline are checked outside the select too: saving
+            // inline steps or taking the control lock can take a while, and a cancel or a
+            // timeout that arrives then must not be lost when the run goes to sleep.
+            if cancel.is_cancelled() {
+                break End::Cancelled;
+            }
+            if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+                break End::TimedOut;
+            }
             match self.dispatch().await {
                 Ok(None) => {}
                 Ok(Some(error)) => break End::Failed(error),
                 Err(error) => break End::Failed(storage_failure(error)),
             }
+            if cancel.is_cancelled() {
+                break End::Cancelled;
+            }
+            if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+                break End::TimedOut;
+            }
             if self.running.is_empty() {
                 match self.settle() {
                     Settled::Completed => break End::Completed,
                     Settled::Failed(error) => break End::Failed(error),
-                    Settled::Waiting => match self.try_release().await {
+                    Settled::Waiting => match self.try_release(deadline).await {
                         Release::Released => break End::Waiting,
                         Release::Continued => continue,
                         Release::Ended(end) => break end,
@@ -695,11 +756,20 @@ impl Driver {
 
     /// Saves the waiting state of a run whose remaining steps all wait, and releases
     /// its memory. A resume that arrived in the meantime continues it instead.
-    async fn try_release(&mut self) -> Release {
+    async fn try_release(&mut self, deadline: Option<tokio::time::Instant>) -> Release {
         let Some(inner) = self.shared.frame.inner_arc() else {
             return Release::Ended(End::Cancelled);
         };
         let guard = inner.control.lock().await;
+        // A cancel accepted while the run was settling must win over waiting.
+        if self.shared.frame.user_cancel.is_cancelled() {
+            drop(guard);
+            return Release::Ended(End::Cancelled);
+        }
+        if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+            drop(guard);
+            return Release::Ended(End::TimedOut);
+        }
         let jobs = self.shared.frame.take_jobs();
         if !jobs.is_empty() {
             drop(guard);
@@ -745,6 +815,16 @@ impl Driver {
             }
             Ok((id, Ok((at, seq, result)))) => {
                 self.tasks.remove(&id);
+                if !matches!(result, StepResult::Suspended) {
+                    let stale = self.deferred.remove(&at);
+                    if let Some(stale) = stale {
+                        tracing::warn!(
+                            run = %self.shared.info.run_id,
+                            counted = stale.len(),
+                            "resumes arrived for a step that did not wait"
+                        );
+                    }
+                }
                 match result {
                     StepResult::Finished(output) => {
                         self.complete(at, seq, output);
@@ -757,6 +837,12 @@ impl Driver {
                     StepResult::Cancelled => None,
                     StepResult::Suspended => {
                         self.state[at] = NodeState::Waiting;
+                        let deferred = self.deferred.remove(&at).unwrap_or_default();
+                        for start in deferred {
+                            if let Some(end) = self.apply_pending(start) {
+                                return Some(end);
+                            }
+                        }
                         None
                     }
                 }
@@ -895,8 +981,16 @@ impl Driver {
             return None;
         };
         match &start.mode {
-            StartMode::Resume { .. } => {
-                if self.state[at] != NodeState::Waiting {
+            StartMode::Resume { .. } => match self.state[at] {
+                NodeState::Waiting => {}
+                NodeState::Running => {
+                    // The step saved its suspension but its task has not reported the
+                    // `Suspended` result yet. Keep the resume for `on_joined`, which
+                    // records the step as waiting right after.
+                    self.deferred.entry(at).or_default().push(start);
+                    return None;
+                }
+                _ => {
                     tracing::warn!(
                         run = %self.shared.info.run_id,
                         node = %start.node_id,
@@ -904,7 +998,7 @@ impl Driver {
                     );
                     return None;
                 }
-            }
+            },
             StartMode::Rerun => {
                 if !self.held.remove(&at) {
                     tracing::warn!(

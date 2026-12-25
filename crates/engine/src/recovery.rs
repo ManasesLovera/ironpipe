@@ -108,6 +108,16 @@ async fn resume_claimed(
     if state.run.status.is_terminal() {
         return Ok(());
     }
+    // A step that waited again has a newer suspension; the old claim is stale.
+    let all = inner
+        .services
+        .store
+        .list_suspensions(suspension.run_id)
+        .await
+        .map_err(from_store)?;
+    if !suspend::is_latest_for_node(suspension, &all) {
+        return Ok(());
+    }
     let Some(step) = state
         .steps
         .iter()
@@ -187,8 +197,11 @@ async fn recover_running(inner: &Arc<crate::launcher::Inner>, run_id: ironpipe_c
             Vec::new()
         }
     };
-    for suspension in suspensions {
-        if suspension.claimed_at.is_none() || suspension.cancelled_at.is_some() {
+    for suspension in suspensions.iter() {
+        if suspension.claimed_at.is_none()
+            || suspension.cancelled_at.is_some()
+            || !suspend::is_latest_for_node(suspension, &suspensions)
+        {
             continue;
         }
         let Some(data) = suspension.resume_data.clone() else {

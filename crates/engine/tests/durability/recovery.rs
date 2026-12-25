@@ -5,7 +5,7 @@
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -55,6 +55,8 @@ async fn crash_after(
         inner: Arc::clone(&fixture.store),
         limit,
         writes: AtomicUsize::new(0),
+        delay_suspension_for_run: Mutex::new(None),
+        delay_save_step: Mutex::new(None),
     });
     let clock = fixture.clock.clone();
     struct NoCredentials;

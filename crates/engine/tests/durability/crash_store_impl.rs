@@ -74,6 +74,7 @@ impl RunStore for CrashStore {
     }
     async fn save_step(&self, run: RunId, step: StepRecord) -> Result<(), StoreError> {
         self.gate()?;
+        self.before_save_step(&step).await;
         let result = self.inner.save_step(run, step).await;
         if result.is_ok() { self.writes.fetch_add(1, Ordering::SeqCst); }
         result
@@ -108,6 +109,7 @@ impl RunStore for CrashStore {
 impl SuspensionStore for CrashStore {
     async fn create_suspension(&self, suspension: Suspension, step: StepRecord) -> Result<(), StoreError> {
         self.gate()?;
+        self.before_create_suspension(&suspension).await;
         let result = self.inner.create_suspension(suspension, step).await;
         if result.is_ok() { self.writes.fetch_add(1, Ordering::SeqCst); }
         result

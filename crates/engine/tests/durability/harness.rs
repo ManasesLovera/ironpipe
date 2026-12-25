@@ -338,6 +338,19 @@ impl Node for TestNode {
         self.probe.resumes.lock().unwrap().push(id.clone());
         match self.kind {
             Kind::Wait => {
+                if let Some(times) = p["resume_again_times"].as_u64() {
+                    let resumed = self.probe.resumes(&id) as u64;
+                    if resumed <= times {
+                        let kind = kind_from_name(p["kind"].as_str().unwrap_or("approval"));
+                        return Ok(NodeOutcome::Suspend(SuspendRequest {
+                            kind,
+                            wake_at: p["wake_at_ms"]
+                                .as_i64()
+                                .and_then(DateTime::from_timestamp_millis),
+                            page: json!({ "title": "Waiting again", "node": id }),
+                        }));
+                    }
+                }
                 let extra = match data {
                     ResumeData::Timer => {
                         serde_json::Map::from_iter([("resumed".to_owned(), json!("timer"))])
@@ -434,6 +447,12 @@ pub struct CrashStore {
     pub inner: Arc<SqliteStore>,
     pub limit: usize,
     pub writes: AtomicUsize,
+    /// Wait before creating a suspension of this run until a child run exists and has
+    /// ended. Reproduces a child that finishes before its parent saves its wait.
+    pub delay_suspension_for_run: Mutex<Option<RunId>>,
+    /// Wait before saving a step of this node. Reproduces a slow save while the run is
+    /// settling.
+    pub delay_save_step: Mutex<Option<(String, Duration)>>,
 }
 
 impl CrashStore {
@@ -442,6 +461,54 @@ impl CrashStore {
             Err(StoreError::Backend("simulated crash".into()))
         } else {
             Ok(())
+        }
+    }
+
+    pub fn delay_suspension_for(&self, run: RunId) {
+        *self.delay_suspension_for_run.lock().unwrap() = Some(run);
+    }
+
+    pub fn delay_save_of(&self, node: &str, wait: Duration) {
+        *self.delay_save_step.lock().unwrap() = Some((node.to_owned(), wait));
+    }
+
+    async fn before_create_suspension(&self, suspension: &Suspension) {
+        let Some(run) = *self.delay_suspension_for_run.lock().unwrap() else {
+            return;
+        };
+        if suspension.run_id != run {
+            return;
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let children = self
+                .inner
+                .list_runs(&RunFilter {
+                    parent_run_id: Some(run),
+                    limit: 100,
+                    ..RunFilter::default()
+                })
+                .await
+                .map(|page| page.runs)
+                .unwrap_or_default();
+            if !children.is_empty() && children.iter().all(|child| child.status.is_terminal()) {
+                break;
+            }
+            if std::time::Instant::now() > deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        // Let the child finish trying to wake its parent before the wait exists.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    async fn before_save_step(&self, step: &StepRecord) {
+        let wait_for = self.delay_save_step.lock().unwrap().clone();
+        if let Some((node, wait)) = wait_for
+            && step.node_id == node
+        {
+            tokio::time::sleep(wait).await;
         }
     }
 }

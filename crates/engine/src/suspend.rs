@@ -142,6 +142,17 @@ pub(crate) fn child_payload(results: &[ChildResult]) -> Value {
     json!({ "children": children })
 }
 
+/// Whether `suspension` is the newest wait of its step that was not cancelled. An
+/// earlier wait was answered before, or was superseded when the step waited again, so
+/// its claim must not be replayed.
+pub(crate) fn is_latest_for_node(suspension: &Suspension, all: &[Suspension]) -> bool {
+    !all.iter().any(|other| {
+        other.node_id == suspension.node_id
+            && other.cancelled_at.is_none()
+            && (other.created_at, other.id) > (suspension.created_at, suspension.id)
+    })
+}
+
 /// Builds the suspension row of a step that asks to wait.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_suspension(

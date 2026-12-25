@@ -4,7 +4,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -86,6 +86,8 @@ async fn baseline(
         inner: Arc::clone(&fixture.store),
         limit: usize::MAX,
         writes: AtomicUsize::new(0),
+        delay_suspension_for_run: Mutex::new(None),
+        delay_save_step: Mutex::new(None),
     });
     let engine = engine_on(fixture, Arc::clone(&probe), crash.clone());
     let handle = engine
@@ -121,6 +123,8 @@ async fn stopping_the_engine_at_every_save_point_recovers_to_the_same_result() {
             inner: Arc::clone(&fixture.store),
             limit: usize::MAX,
             writes: AtomicUsize::new(0),
+            delay_suspension_for_run: Mutex::new(None),
+            delay_save_step: Mutex::new(None),
         });
         let engine = engine_on(&fixture, Arc::clone(&probe), crash.clone());
         let handle = engine
@@ -153,6 +157,8 @@ async fn stopping_the_engine_at_every_save_point_recovers_to_the_same_result() {
             inner: Arc::clone(&fixture.store),
             limit: stop_after,
             writes: AtomicUsize::new(0),
+            delay_suspension_for_run: Mutex::new(None),
+            delay_save_step: Mutex::new(None),
         });
         let engine_a = engine_on(&fixture, Arc::clone(&probe_a), crash.clone());
         let request = fixture.request(workflow_id, &workflow, "t");
@@ -245,6 +251,8 @@ async fn the_crash_helpers_count_only_successful_writes() {
         inner: Arc::clone(&fixture.store),
         limit: 3,
         writes: AtomicUsize::new(0),
+        delay_suspension_for_run: Mutex::new(None),
+        delay_save_step: Mutex::new(None),
     });
     let engine_a = engine_on(&fixture, Arc::clone(&probe_a), crash.clone());
     let request = fixture.request(workflow_id, &workflow, "t");
