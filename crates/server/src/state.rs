@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ironpipe_core::store::{SettingKey, SettingsStoreExt, Store, StoreError};
-use ironpipe_core::{Clock, CredentialResolver, NodeRegistry, ScriptEngine, SystemClock};
+use ironpipe_core::{
+    Clock, CredentialResolver, EngineError, NodeRegistry, ScriptEngine, SystemClock,
+};
 use ironpipe_engine::{Engine, EngineConfig, EngineDeps};
 use ironpipe_script::QuickJsEngine;
 use ironpipe_store::SqliteStore;
@@ -39,6 +41,9 @@ pub enum StartupError {
     /// The HTTP client could not be created.
     #[error("could not create the HTTP client: {0}")]
     Http(String),
+    /// Interrupted runs could not be recovered.
+    #[error(transparent)]
+    Engine(#[from] EngineError),
 }
 
 /// Optional parts of state construction, for embedding and tests.
@@ -193,6 +198,8 @@ impl AppState {
                 max_concurrent_runs: config.max_concurrent_runs,
             },
         ));
+
+        engine.recover().await?;
 
         let setup = if config.is_local_bind() {
             SetupInfo {
