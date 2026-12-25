@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "name": "Error alert",
+  "settings": {
+    "timezone": "UTC",
+    "timeout_ms": 30000,
+    "error_workflow": null,
+    "save_runs": "all"
+  },
+  "nodes": [
+    {
+      "id": "failed",
+      "type": "trigger.error",
+      "type_version": 1,
+      "name": "On error",
+      "position": { "x": 0, "y": 0 },
+      "params": {}
+    },
+    {
+      "id": "alert",
+      "type": "action.http",
+      "type_version": 1,
+      "name": "Post alert",
+      "position": { "x": 260, "y": 0 },
+      "params": {
+        "method": "POST",
+        "url": "https://hooks.example.com/alerts",
+        "auth_type": "none",
+        "body_type": "json",
+        "body_json": {
+          "text": "Workflow {{ $json.workflow.name }} failed: {{ $json.message }}",
+          "workflow": "{{ $json.workflow.name }}",
+          "failed_step": "{{ $json.failed_step }}",
+          "error_code": "{{ $json.error_code }}",
+          "run_url": "{{ $json.run_url }}",
+          "skipped_failures": "{{ $json.skipped_failures }}"
+        },
+        "response_type": "auto"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "failed", "output": "main", "to": "alert", "input": "main" }
+  ]
+}

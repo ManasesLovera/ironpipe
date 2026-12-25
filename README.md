@@ -1,54 +1,69 @@
 # ironpipe
 
-A self-hosted workflow automation app, written in Rust with a Preact editor. The
-goal is one binary with SQLite storage for a single owner.
+A self-hosted workflow automation app: one Rust binary, SQLite storage,
+and a web editor for building and debugging workflows.
 
-> [!IMPORTANT]
-> ironpipe is under development and cannot run workflows yet. The repository
-> currently holds the workspace skeleton: crates and pages with placeholders,
-> and the checks around them.
+![ironpipe editor with a workflow open](.github/pr-assets/27/editor-desktop.png)
 
-## Prerequisites
+## What it does
 
-- Rust, through [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the
-  version.
-- A C compiler, to build QuickJS and SQLite.
-- [Bun](https://bun.sh/) 1.3.14 or later (`package.json` pins the exact version).
-- [Node.js](https://nodejs.org/) 24, used only to run Vitest/jsdom unit tests
-  (until Bun supports the CJS `Module._load` alias used by `web/src/test/setup.ts`).
-- [`just`](https://github.com/casey/just).
+- **Triggers**: manual, webhook, schedule, form, chat, Telegram,
+  workflow call, and error.
+- **Steps**: Set, If, Switch, Filter, Merge, Wait, Approval, JavaScript,
+  HTTP Request, AI, Respond, Run workflow, Telegram, and Stop with error.
+- **Data**: see the input and output of every step, inspect runs live,
+  and keep a version history with publish and restore.
+- **Self-hosted**: credentials encrypted at rest, workspace variables,
+  API tokens, Prometheus metrics, backups, and retention in one data
+  directory.
 
-## Build, run, and check
+![Run history and run detail](.github/pr-assets/28/run-detail-desktop.png)
 
-```bash
-just build   # build the editor with Bun, then the release binary
-just dev     # start the editor's development server with Bun
-just check   # formatting, lints, types, tests, and the web build
-just test    # Rust and web tests only
-just lint    # formatting, lints, and types only
-just e2e     # browser tests (there are none yet)
-```
+## Documentation
 
-The `just` recipes use Bun (`--bun`) for the frontend workspace, with Node 24
-used only for `web test` (Vitest/jsdom). You can also run them directly:
+- [Quick start](docs/guide/getting-started.md): build, start, and run a
+  workflow.
+- [Guide index](docs/guide/README.md): concepts, expressions, scripts,
+  API, CLI, troubleshooting, and n8n migration ideas.
+- [Step reference](docs/reference/steps.md): generated from the step
+  descriptors.
+- [Examples](docs/guide/examples.md): support chatbot with memory,
+  contact form with approval, daily report, webhook transformation,
+  Telegram bot, and error alert.
+- [Operations](docs/operations.md): backups, restores, retention,
+  monitoring, reverse proxies, and disaster recovery.
 
-```bash
-bun install --frozen-lockfile
-bun run --bun --filter web lint
-bun run --bun --filter web typecheck
-bun run --filter web test
-bun run --bun --filter web build
-```
+## Build and run
 
-The binary is `target/release/ironpipe`. For now it only reports its version and
-help:
+You need Rust through [rustup](https://rustup.rs/), a C compiler for
+QuickJS and SQLite, [Bun](https://bun.sh/) 1.3.14 or later, Node.js 24
+for the web unit tests, and [`just`](https://github.com/casey/just).
 
 ```bash
-cargo run -p ironpipe-cli -- --version
+just build
+./target/release/ironpipe serve --data-dir ./ironpipe-data
 ```
 
-`just dev` also tries to start the server with `ironpipe serve`, which is not
-available yet, so only the editor comes up, at the address Vite prints.
+Then open <http://localhost:7878>. You can also run workflows without a
+server:
+
+```bash
+./target/release/ironpipe validate examples/hello.json
+./target/release/ironpipe run examples/hello.json \
+  --input '{"name":"Ada"}'
+```
+
+Checks are available as `just check` and `just e2e`. See the
+[quick start](docs/guide/getting-started.md) and
+[command line](docs/guide/cli.md) for all commands and flags.
+
+## Screenshots
+
+![Workflow list](.github/pr-assets/19-workflow-list/workflow-list-desktop.png)
+
+![Editor in dark mode](.github/pr-assets/27/editor-desktop-dark.png)
+
+![Expression editor](.github/pr-assets/26/expression-desktop.png)
 
 ## Repository layout
 
@@ -61,10 +76,12 @@ available yet, so only the editor comes up, at the address Vite prints.
 | `crates/nodes` | Built-in steps |
 | `crates/ai` | LLM client and the AI step |
 | `crates/triggers` | Schedules and Telegram polling |
-| `crates/server` | HTTP API, services, public pages, and the embedded editor |
+| `crates/server` | HTTP API, services, public pages, embedded editor |
 | `crates/cli` | The `ironpipe` binary |
 | `web` | Preact editor |
 | `e2e` | Playwright browser tests |
+| `examples` | Example workflow files |
+| `docs` | User documentation |
 | `plan` | Architecture and implementation plan |
 
 [`DESIGN.md`](DESIGN.md) describes the interface and
@@ -72,6 +89,6 @@ available yet, so only the editor comes up, at the address Vite prints.
 
 ## License
 
-Licensed under either of Apache License 2.0 or the MIT license, at your option
-(`MIT OR Apache-2.0`). The bundled Inter and JetBrains Mono fonts use the SIL
-Open Font License; see `web/public/licenses`.
+Licensed under either of Apache License 2.0 or the MIT license, at your
+option (`MIT OR Apache-2.0`). The bundled Inter and JetBrains Mono fonts
+use the SIL Open Font License; see `web/public/licenses`.
