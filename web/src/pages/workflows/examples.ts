@@ -1,5 +1,6 @@
 import type { Workflow, WorkflowSettings } from "@/lib/api/types";
 import { browserTimezone } from "@/lib/format";
+import { EXAMPLE_TEMPLATES } from "../../../../examples/templates";
 
 export interface WorkflowExample {
   id: string;
@@ -161,4 +162,5 @@ export const BUNDLED_EXAMPLES: WorkflowExample[] = [
       edges: [{ from: "manual", to: "check" }],
     }),
   },
+  ...EXAMPLE_TEMPLATES,
 ];

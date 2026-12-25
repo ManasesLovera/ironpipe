@@ -33,4 +33,5 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just
+      - run: npm install --global markdownlint-cli@0.48.0
       - run: just check

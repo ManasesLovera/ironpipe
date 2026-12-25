@@ -314,6 +314,9 @@ describe("CreateWorkflowDialog", () => {
     const dialog = await screen.findByRole("dialog", { name: "New workflow" });
 
     await user.click(within(dialog).getByRole("tab", { name: "Examples" }));
+    const examples = within(dialog).getByRole("list", { name: "Bundled examples" });
+    expect(within(examples).getByText("Support chatbot")).toBeInTheDocument();
+    expect(within(examples).getByText("Error alert")).toBeInTheDocument();
     const useButtons = await within(dialog).findAllByRole("button", { name: "Use example" });
     await user.click(useButtons[0]!);
 
