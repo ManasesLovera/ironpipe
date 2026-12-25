@@ -1,3 +1,154 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+
+/* Tokens copied from DESIGN.md. Keep them identical. */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light dark;
+
+  --background: light-dark(#f5f5f6, #0c0c0d);
+  --panel: light-dark(#ffffff, #151517);
+  --card: light-dark(#ffffff, #1e1e21);
+  --hover: light-dark(#ececee, #2a2a2e);
+  --foreground: light-dark(#18181b, #f5f5f6);
+  --muted-foreground: light-dark(#66666e, #a0a0a8);
+  --border: light-dark(#dcdce0, #323237);
+  --input: light-dark(#85858e, #74747d);
+  --edge: light-dark(#85858e, #74747d);
+  --ring: light-dark(#18181b, #f5f5f6);
+  --primary: light-dark(#18181b, #f5f5f6);
+  --primary-hover: light-dark(#3a3a40, #d4d4d8);
+  --primary-foreground: light-dark(#ffffff, #151517);
+
+  --status-success: light-dark(#1b7040, #7ccf98);
+  --status-running: light-dark(#1d5fc4, #7db4f5);
+  --status-failed: light-dark(#b92b2b, #ff9a90);
+  --status-waiting: light-dark(#7d5700, #e6c15c);
+
+  /* Names shadcn/ui expects */
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--hover);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--hover);
+  --accent: var(--hover);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--status-failed);
+
+  --shadow-node: 0 1px 2px light-dark(#0000001a, #00000066);
+  --shadow-overlay: 0 12px 32px light-dark(#0000002e, #000000a6);
+
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.light { color-scheme: light; }
+.dark { color-scheme: dark; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}
+
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-panel: var(--panel);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-edge: var(--edge);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--status-success);
+  --color-running: var(--status-running);
+  --color-failed: var(--status-failed);
+  --color-waiting: var(--status-waiting);
+}
+
+/* Additions that apply the rest of DESIGN.md. */
+@theme {
+  --text-xs--line-height: 1.45;
+  --text-sm--line-height: 1.45;
+  --text-base--line-height: 1.45;
+  --text-lg--line-height: 1.45;
+  --text-xl--line-height: 1.45;
+  --text-2xl--line-height: 1.45;
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--ease);
+}
+
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled, [aria-disabled="true"]),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  .lucide {
+    stroke-width: 1.75;
+  }
+}
+
+/* Also covers animation utilities that do not use the duration tokens. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
