@@ -53,10 +53,11 @@ The first screen offers these entry points:
 
 - **Blank** creates an empty workflow with a manual trigger.
 - **Import file** accepts an exported ironpipe JSON file.
-- **Examples** creates a draft from a bundled template.
+- **Examples** creates a draft from a bundled template included with the
+  editor.
 
-The repository's [`examples/`](../../examples/) folder contains the
-same workflows as JSON files. Import one with **Import file**, for
+The repository's [`examples/`](../../examples/) folder contains workflow
+files you can validate or import. Import one with **Import file**, for
 example `examples/support-chatbot.json`.
 
 After importing a workflow that needs credentials, the dialog lists the

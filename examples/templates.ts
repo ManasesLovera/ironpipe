@@ -14,6 +14,225 @@ export interface WorkflowTemplate {
 // with settings.timezone taken from the browser when the user has none.
 export const EXAMPLE_TEMPLATES: WorkflowTemplate[] = [
   {
+    id: "hello",
+    name: "Hello",
+    description: "Manual trigger and a Set step that adds a greeting from the input.",
+    trigger: "Manual",
+    stepCount: 2,
+    requiredCredentials: [],
+    workflow: (timezone): Workflow => ({
+      format: 1,
+      name: "Hello",
+      settings: {
+        timezone: timezone && timezone.trim() !== "" ? timezone : "UTC",
+        timeout_ms: 30000,
+        error_workflow: null,
+        save_runs: "all",
+      },
+      nodes: [
+        {
+          "id": "start",
+          "type": "trigger.manual",
+          "type_version": 1,
+          "name": "Manual trigger",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "params": {}
+        },
+        {
+          "id": "greet",
+          "type": "logic.set",
+          "type_version": 1,
+          "name": "Add greeting",
+          "position": {
+            "x": 260,
+            "y": 0
+          },
+          "params": {
+            "mode": "add_replace",
+            "fields": [
+              {
+                "path": "greeting",
+                "type": "string",
+                "value": "Hello, {{ $json.name }}!"
+              }
+            ]
+          }
+        }
+      ],
+      edges: [
+        {
+          "from": "start",
+          "output": "main",
+          "to": "greet",
+          "input": "main"
+        }
+      ],
+    }),
+  },
+  {
+    id: "branching",
+    name: "Branching",
+    description: "Manual trigger, If step, and two Set steps for urgent and normal items.",
+    trigger: "Manual",
+    stepCount: 4,
+    requiredCredentials: [],
+    workflow: (timezone): Workflow => ({
+      format: 1,
+      name: "Branching",
+      settings: {
+        timezone: timezone && timezone.trim() !== "" ? timezone : "UTC",
+        timeout_ms: 30000,
+        error_workflow: null,
+        save_runs: "all",
+      },
+      nodes: [
+        {
+          "id": "start",
+          "type": "trigger.manual",
+          "type_version": 1,
+          "name": "Manual trigger",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "params": {}
+        },
+        {
+          "id": "urgent",
+          "type": "logic.if",
+          "type_version": 1,
+          "name": "Is it urgent?",
+          "position": {
+            "x": 260,
+            "y": 0
+          },
+          "params": {
+            "mode": "expression",
+            "expression": "{{ $json.urgent == true }}"
+          }
+        },
+        {
+          "id": "high",
+          "type": "logic.set",
+          "type_version": 1,
+          "name": "Mark urgent",
+          "position": {
+            "x": 520,
+            "y": -80
+          },
+          "params": {
+            "mode": "add_replace",
+            "fields": [
+              {
+                "path": "priority",
+                "type": "string",
+                "value": "high"
+              }
+            ]
+          }
+        },
+        {
+          "id": "normal",
+          "type": "logic.set",
+          "type_version": 1,
+          "name": "Mark normal",
+          "position": {
+            "x": 520,
+            "y": 80
+          },
+          "params": {
+            "mode": "add_replace",
+            "fields": [
+              {
+                "path": "priority",
+                "type": "string",
+                "value": "normal"
+              }
+            ]
+          }
+        }
+      ],
+      edges: [
+        {
+          "from": "start",
+          "output": "main",
+          "to": "urgent",
+          "input": "main"
+        },
+        {
+          "from": "urgent",
+          "output": "true",
+          "to": "high",
+          "input": "main"
+        },
+        {
+          "from": "urgent",
+          "output": "false",
+          "to": "normal",
+          "input": "main"
+        }
+      ],
+    }),
+  },
+  {
+    id: "http",
+    name: "HTTP Request",
+    description: "Manual trigger and HTTP Request against a public test endpoint.",
+    trigger: "Manual",
+    stepCount: 2,
+    requiredCredentials: [],
+    workflow: (timezone): Workflow => ({
+      format: 1,
+      name: "HTTP Request",
+      settings: {
+        timezone: timezone && timezone.trim() !== "" ? timezone : "UTC",
+        timeout_ms: 30000,
+        error_workflow: null,
+        save_runs: "all",
+      },
+      nodes: [
+        {
+          "id": "start",
+          "type": "trigger.manual",
+          "type_version": 1,
+          "name": "Manual trigger",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "params": {}
+        },
+        {
+          "id": "fetch",
+          "type": "action.http",
+          "type_version": 1,
+          "name": "Call an API",
+          "position": {
+            "x": 260,
+            "y": 0
+          },
+          "params": {
+            "method": "GET",
+            "url": "https://httpbin.org/get",
+            "auth_type": "none",
+            "response_type": "auto"
+          }
+        }
+      ],
+      edges: [
+        {
+          "from": "start",
+          "output": "main",
+          "to": "fetch",
+          "input": "main"
+        }
+      ],
+    }),
+  },
+  {
     id: "support-chatbot",
     name: "Support chatbot",
     description: "Public support chat answered by an AI model that remembers the conversation.",

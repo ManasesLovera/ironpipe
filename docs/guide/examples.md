@@ -1,9 +1,9 @@
 # Examples
 
 The `examples/` folder contains workflow files you can validate with the
-CLI, import with **Import file** in the app, or start from in the
-**Examples** tab of the new-workflow dialog. Every file passes
-`ironpipe validate`.
+CLI or import with **Import file** in the app. Every file passes
+`ironpipe validate`. The **Examples** tab lists templates built into
+the editor; to use one of these files, choose **Import file**.
 
 ## Included examples
 
@@ -32,6 +32,18 @@ CLI, import with **Import file** in the app, or start from in the
 - [error-alert.json](../../examples/error-alert.json): Error trigger
   that posts failure details to an alert webhook. Publish it, then set
   it as another workflow's `error_workflow`.
+
+## Placeholder endpoints and internet access
+
+`http.json` calls `https://httpbin.org/get` and needs internet access.
+These files call placeholder `example.com` endpoints and fail until you
+replace them with your own URLs in the step settings:
+
+- `contact-form-approval.json`:
+  `https://api.example.com/contact-replies`
+- `daily-report.json`: `https://api.example.com/daily-metrics` and
+  `https://hooks.example.com/daily-report`
+- `error-alert.json`: `https://hooks.example.com/alerts`
 
 ## Placeholder credentials
 

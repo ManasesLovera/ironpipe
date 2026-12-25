@@ -6,10 +6,10 @@ Starts a workflow when you run it by hand. Settings:
 ## When it runs
 
 - The editor's **Test run** action, from the trigger picker.
-- `POST /api/workflows/{id}/run` on a draft or published workflow, with
-  an optional `trigger_node`, `input`, and `target_node`.
+- `POST /api/workflows/{id}/run` from the API, with an optional
+  `trigger_node`, `input`, and `target_node`. It always runs the saved
+  draft as a manual run, even when a version is published.
 - `ironpipe run FILE` on the command line.
-- A published version via the API, which starts a `published` run.
 
 ## Input
 

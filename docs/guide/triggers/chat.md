@@ -19,11 +19,15 @@ Each message becomes one item:
 
 ## Reply
 
-The chat shows the text of the run's last output item when it has a
-`text` field. The AI step produces `text`, so a workflow that ends in an
-AI step replies with the model's answer. Streamed model text appears as
-it arrives. If the run waits, fails, or has no `text` output, the chat
-shows an error instead of a reply.
+The chat replies with the `text` field of the last output item that has
+a string `text` field, searching the run's output backwards. The AI step
+produces `text`, so a workflow that ends in an AI step replies with the
+model's answer. Streamed model text appears as it arrives.
+
+If no output item has `text`, the chat uses streamed model text when
+there was any. Otherwise it shows the output as pretty-printed JSON, or
+"The workflow finished with no reply." when the output is empty. Failed
+runs and waiting runs show an error instead of a reply.
 
 Chat workflows cannot pause and continue with a reply later. Use the
 Telegram step or a webhook for long-running conversations.

@@ -90,9 +90,12 @@ reload when a workflow is published or unpublished.
 
 ## A chat message has no reply
 
-The chat shows the run's last output `text` field. End the workflow with
-an AI step, or a step that emits `text`. A workflow that waits, fails, or
-has no `text` output cannot reply in chat. A busy conversation accepts
+The chat replies with the `text` field of the last output item that has
+a string `text` field. If none has `text`, it uses streamed model text
+when present, otherwise shows the output as JSON, or "The workflow
+finished with no reply." when the output is empty. Failed and waiting
+runs show an error instead. End the workflow with an AI step or another
+step that emits `text` for the clearest reply. A busy conversation accepts
 one message at a time; wait for the reply before sending another.
 
 ## An approval or wait link says it expired

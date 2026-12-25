@@ -217,11 +217,16 @@ function checkTemplates() {
     return 0;
   }
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const seen = new Set();
   let count = 0;
   for (const name of readdirSync(join(ROOT, "examples")).filter((file) => file.endsWith(".json"))) {
     const id = name.slice(0, -".json".length);
     const entry = byId.get(id);
-    if (!entry) continue;
+    if (!entry) {
+      failures.push(`examples/${name} has no entry in examples/templates.ts`);
+      continue;
+    }
+    seen.add(id);
     count += 1;
     const file = JSON.parse(readFileSync(join(ROOT, "examples", name), "utf8"));
     if (JSON.stringify(entry.workflow) !== JSON.stringify(file)) {
@@ -231,13 +236,20 @@ function checkTemplates() {
       failures.push(`examples/templates.ts entry ${id} has wrong name or step count`);
     }
   }
+  for (const id of byId.keys()) {
+    if (!seen.has(id)) {
+      failures.push(`examples/templates.ts entry ${id} has no examples/${id}.json`);
+    }
+  }
   return count;
 }
 
 function checkMarkdownlint() {
   const result = spawnSync("markdownlint", ["--version"], { encoding: "utf8" });
   if (result.status !== 0) {
-    console.log("markdownlint is not installed; skipping markdownlint check.");
+    failures.push(
+      "markdownlint is not installed. Install markdownlint-cli, for example with `npm install --global markdownlint-cli@0.48.0`.",
+    );
     return false;
   }
   const lint = spawnSync(
