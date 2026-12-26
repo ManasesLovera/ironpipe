@@ -112,6 +112,8 @@ const events = sse<Record<T.RunEventType, T.RunEvent>>(
   },
 );
 
+const me = (): T.Me => ({ ...data.profile, timezone: data.settings.timezone });
+
 /** One handler for every route in plan/ARCHITECTURE.md. */
 export const handlers = [
   http.get("/healthz", () => HttpResponse.json({ status: "ok", version: "0.1.0-mock" })),
@@ -121,24 +123,26 @@ export const handlers = [
   ),
   http.post("/api/setup", async ({ request }) => {
     if (session !== "fresh") return error(409, "setup_done", "ironpipe is already set up. Sign in instead.");
-    data.settings.timezone = (await body<T.SetupRequest>(request)).timezone;
+    const { full_name, email, timezone } = await body<T.SetupRequest>(request);
+    data.profile = { full_name, email };
+    data.settings.timezone = timezone;
     setSession("signed-in");
-    return HttpResponse.json({ timezone: data.settings.timezone });
+    return HttpResponse.json(me());
   }),
   http.post("/api/login", async ({ request }) => {
     const { password } = await body<{ password: string }>(request);
     if (password === WRONG_PASSWORD) return error(401, "wrong_password", "That password is not correct. Try again.");
     setSession("signed-in");
-    return HttpResponse.json({ timezone: data.settings.timezone });
+    return HttpResponse.json(me());
   }),
   route("post", "/api/logout", () => {
     setSession("signed-out");
     return noContent();
   }),
-  route("get", "/api/me", () => HttpResponse.json({ timezone: data.settings.timezone })),
+  route("get", "/api/me", () => HttpResponse.json(me())),
   route("put", "/api/me", async ({ request }) => {
-    await body<T.ProfileRequest>(request);
-    return HttpResponse.json({ timezone: data.settings.timezone });
+    data.profile = await body<T.ProfileRequest>(request);
+    return HttpResponse.json(me());
   }),
   route("post", "/api/password", noContent),
   route("get", "/api/sessions", () => HttpResponse.json(data.sessions)),

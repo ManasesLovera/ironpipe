@@ -41,7 +41,7 @@ async fn concurrent_setup_creates_exactly_one_owner() {
     let app = TestApp::memory().await;
     let attempts = (0..4).map(|_| {
         app.call(Method::POST, "/api/setup")
-            .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+            .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
     });
     let responses = join_all(attempts.map(|call| async move { call.send().await })).await;
     let ok = responses

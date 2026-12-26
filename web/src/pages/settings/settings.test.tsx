@@ -58,6 +58,69 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
   });
 }
 
+describe("Account settings", () => {
+  it("shows the saved profile, validates it, and saves it", async () => {
+    const { user } = openSettings();
+    const name = await screen.findByLabelText("Full name");
+    const email = screen.getByLabelText("Email");
+    expect(name).toHaveValue("Ada Lovelace");
+    expect(email).toHaveValue("ada@example.com");
+    const save = screen.getByRole("button", { name: "Save profile" });
+
+    await user.clear(name);
+    await user.click(save);
+    expect(name).toHaveAccessibleDescription("Enter your full name, up to 120 characters.");
+    expect(data.profile.full_name).toBe("Ada Lovelace");
+
+    await user.type(name, " Grace Hopper ");
+    await user.click(save);
+    expect(await screen.findByText("Profile saved.")).toBeInTheDocument();
+    expect(data.profile).toEqual({ full_name: "Grace Hopper", email: "ada@example.com" });
+    expect(name).toHaveValue("Grace Hopper");
+  });
+
+  it("lets an upgraded owner with an empty profile fill it in", async () => {
+    data.profile = { full_name: "", email: "" };
+    const { user } = openSettings();
+    const name = await screen.findByLabelText("Full name");
+    expect(name).toHaveValue("");
+
+    await user.type(name, "Grace Hopper");
+    await user.type(screen.getByLabelText("Email"), "grace@example.com");
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+
+    expect(await screen.findByText("Profile saved.")).toBeInTheDocument();
+    expect(data.profile.email).toBe("grace@example.com");
+  });
+
+  it("shows server errors and keeps what was typed", async () => {
+    const failure = (issues: object[], status: number, message: string) =>
+      HttpResponse.json({ error: { code: "failed", message, issues } }, { status });
+    server.use(
+      http.put("/api/me", () => failure([], 500, "Something went wrong."), { once: true }),
+    );
+    const { user } = openSettings();
+    const email = await screen.findByLabelText("Email");
+    await user.clear(email);
+    await user.type(email, "grace@example.com");
+    const save = screen.getByRole("button", { name: "Save profile" });
+
+    await user.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong.");
+    expect(email).toHaveValue("grace@example.com");
+
+    server.use(
+      http.put("/api/me", () =>
+        failure([{ path: "email", node_id: null, message: "The server rejects this email." }], 422, "Fix it."),
+      ),
+    );
+    await user.click(save);
+    expect(await screen.findByText("The server rejects this email.")).toBeInTheDocument();
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
 describe("General settings", () => {
   it("loads settings, validates on blur, saves, and reports which changes need a restart", async () => {
     let sent: Settings | undefined;

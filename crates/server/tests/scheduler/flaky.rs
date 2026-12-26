@@ -214,6 +214,9 @@ impl AuthStore for FlakyStore {
     async fn owner(&self) -> Result<Option<Owner>, StoreError> {
         self.inner.owner().await
     }
+    async fn set_profile(&self, full_name: String, email: String) -> Result<(), StoreError> {
+        self.inner.set_profile(full_name, email).await
+    }
     async fn set_password_hash(&self, hash: String) -> Result<(), StoreError> {
         self.inner.set_password_hash(hash).await
     }

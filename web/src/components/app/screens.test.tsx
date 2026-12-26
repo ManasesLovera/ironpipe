@@ -15,7 +15,7 @@ import { registerCommands } from "@/lib/commands";
 import { connectionLost, sessionExpired } from "@/lib/status";
 import { setTheme } from "@/lib/theme";
 import { handlers, WRONG_PASSWORD } from "@/mocks/handlers";
-import { resetMocks, session, setSession } from "@/mocks/state";
+import { data, resetMocks, session, setSession } from "@/mocks/state";
 import { createAppRouter } from "@/router";
 
 // axe and the long timezone list are slow on a busy machine.
@@ -100,9 +100,63 @@ describe("setup", () => {
 
     await user.type(password, "-but-longer");
     await user.type(screen.getByLabelText("Confirm password"), "short-but-longer");
+    await user.type(screen.getByLabelText("Full name"), "  Grace Hopper ");
+    await user.type(screen.getByLabelText("Email"), "grace@example.com");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(path(router)).toBe("/"));
     expect(session).toBe("signed-in");
+    expect(data.profile).toEqual({ full_name: "Grace Hopper", email: "grace@example.com" });
+  });
+
+  it("requires a full name and a valid email", async () => {
+    setSession("fresh");
+    const { user } = open("/setup");
+    const name = await screen.findByLabelText("Full name");
+    const email = screen.getByLabelText("Email");
+    expect(name).toBeRequired();
+    expect(name).toHaveAttribute("autocomplete", "name");
+    expect(email).toHaveAttribute("type", "email");
+    expect(email).toHaveAttribute("autocomplete", "email");
+
+    await user.type(screen.getByLabelText("Password"), "long-enough-password");
+    await user.type(screen.getByLabelText("Confirm password"), "long-enough-password");
+    await user.type(email, "grace@localhost");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(name).toHaveAccessibleDescription("Enter your full name, up to 120 characters.");
+    expect(email).toHaveAccessibleDescription("Enter a valid email, such as ada@example.com.");
+    expect(session).toBe("fresh");
+  });
+
+  it("shows the server's field errors on their fields until edited", async () => {
+    setSession("fresh");
+    server.use(
+      http.post("/api/setup", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "validation_failed",
+              message: "Fix the highlighted fields and try again.",
+              issues: [{ path: "email", node_id: null, message: "The server rejects this email." }],
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const { user } = open("/setup");
+    await user.type(await screen.findByLabelText("Full name"), "Grace Hopper");
+    const email = screen.getByLabelText("Email");
+    await user.type(email, "grace@example.com");
+    await user.type(screen.getByLabelText("Password"), "long-enough-password");
+    await user.type(screen.getByLabelText("Confirm password"), "long-enough-password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByText("The server rejects this email.")).toBeInTheDocument();
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.type(email, "m");
+    expect(screen.queryByText("The server rejects this email.")).not.toBeInTheDocument();
   });
 
   it("is closed once the server is set up", async () => {
@@ -154,7 +208,7 @@ describe("shared handling", () => {
       http.get("/api/me", () =>
         failing
           ? HttpResponse.json({ error: { code: "internal", message: "Something went wrong." } }, { status: 500 })
-          : HttpResponse.json({ timezone: "UTC" }),
+          : HttpResponse.json({ full_name: "Ada Lovelace", email: "ada@example.com", timezone: "UTC" }),
       ),
     );
     const { user } = open("/");

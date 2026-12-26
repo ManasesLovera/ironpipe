@@ -183,6 +183,8 @@ fn secrets_never_print() {
         },
         TokenHash(bytes.clone()),
         Owner {
+            full_name: SECRET.into(),
+            email: SECRET.into(),
             password_hash: SECRET.into(),
             created_at: FakeClock::default().now(),
         },

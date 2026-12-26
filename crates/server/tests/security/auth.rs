@@ -18,7 +18,7 @@ async fn public_state_changing_routes_reject_foreign_origins() {
         let response = app
             .call(Method::POST, "/api/setup")
             .origin(origin)
-            .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+            .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
             .send()
             .await;
         assert_eq!(response.status, StatusCode::FORBIDDEN, "{origin}");
@@ -31,7 +31,7 @@ async fn public_state_changing_routes_reject_foreign_origins() {
     let matching = app
         .call(Method::POST, "/api/setup")
         .origin(&app.origin())
-        .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
         .send()
         .await;
     assert_eq!(matching.status, StatusCode::OK, "{}", matching.text);
@@ -68,7 +68,7 @@ async fn session_cookies_are_http_only_lax_and_secure_only_over_https() {
     let plain = TestApp::memory().await;
     let setup = plain
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
         .send()
         .await;
     let cookie = setup
@@ -88,7 +88,7 @@ async fn session_cookies_are_http_only_lax_and_secure_only_over_https() {
     .await;
     let setup = secure
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
         .send()
         .await;
     let cookie = setup
@@ -222,7 +222,7 @@ async fn setup_code_guessing_is_rate_limited_and_constant_time_checked() {
             .call(Method::POST, "/api/setup")
             .with_addr(client)
             .json(json!({
-                "password": PASSWORD,
+                "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD,
                 "timezone": "UTC",
                 "setup_code": format!("wrong{attempt}"),
             }))
@@ -241,7 +241,7 @@ async fn setup_code_guessing_is_rate_limited_and_constant_time_checked() {
         .call(Method::POST, "/api/setup")
         .with_addr(client)
         .json(json!({
-            "password": PASSWORD,
+            "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD,
             "timezone": "UTC",
             "setup_code": code,
         }))
@@ -258,7 +258,7 @@ async fn setup_code_guessing_is_rate_limited_and_constant_time_checked() {
         .call(Method::POST, "/api/setup")
         .with_addr(other)
         .json(json!({
-            "password": PASSWORD,
+            "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD,
             "timezone": "UTC",
             "setup_code": code,
         }))

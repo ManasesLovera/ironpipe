@@ -867,6 +867,17 @@ impl AuthStore for MemoryStore {
         Ok(self.lock().owner.clone())
     }
 
+    async fn set_profile(&self, full_name: String, email: String) -> Result<(), StoreError> {
+        match &mut self.lock().owner {
+            Some(owner) => {
+                owner.full_name = full_name;
+                owner.email = email;
+                Ok(())
+            }
+            None => Err(StoreError::not_found("owner", "")),
+        }
+    }
+
     async fn set_password_hash(&self, hash: String) -> Result<(), StoreError> {
         match &mut self.lock().owner {
             Some(owner) => {

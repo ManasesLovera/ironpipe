@@ -84,19 +84,20 @@ export interface SetupState {
   code_required: boolean;
 }
 
-export interface SetupRequest {
+export interface ProfileRequest {
+  full_name: string;
+  email: string;
+}
+
+export interface SetupRequest extends ProfileRequest {
   password: string;
   timezone: string;
   setup_code?: string;
 }
 
-export interface Me {
+/** Full name and email are empty until set on an upgraded server. */
+export interface Me extends ProfileRequest {
   timezone: string;
-}
-
-export interface ProfileRequest {
-  full_name: string;
-  email: string;
 }
 
 export interface Session {

@@ -164,6 +164,12 @@ impl AuthStore for CrashStore {
         self.gate()?;
         self.inner.owner().await
     }
+    async fn set_profile(&self, full_name: String, email: String) -> Result<(), StoreError> {
+        self.gate()?;
+        let result = self.inner.set_profile(full_name, email).await;
+        if result.is_ok() { self.writes.fetch_add(1, Ordering::SeqCst); }
+        result
+    }
     async fn set_password_hash(&self, hash: String) -> Result<(), StoreError> {
         self.gate()?;
         let result = self.inner.set_password_hash(hash).await;

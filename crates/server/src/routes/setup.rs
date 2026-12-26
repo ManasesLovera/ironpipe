@@ -4,10 +4,7 @@ use std::collections::BTreeMap;
 
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::get};
 use axum_extra::extract::cookie::CookieJar;
-use ironpipe_core::{
-    Issue,
-    store::{Owner, StoreError},
-};
+use ironpipe_core::store::{Owner, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use subtle::ConstantTimeEq as _;
@@ -21,7 +18,7 @@ use crate::{
     state::AppState,
 };
 
-use super::auth::Me;
+use super::auth::{Me, Profile, issue};
 
 #[derive(Debug, Serialize)]
 struct SetupState {
@@ -29,8 +26,10 @@ struct SetupState {
     code_required: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Default, Deserialize)]
 struct SetupRequest {
+    #[serde(flatten)]
+    profile: Profile,
     #[serde(default)]
     password: String,
     #[serde(default)]
@@ -56,7 +55,7 @@ async fn setup(
     client: ClientIp,
     headers: HeaderMap,
     jar: CookieJar,
-    ApiJson(request): ApiJson<SetupRequest>,
+    ApiJson(mut request): ApiJson<SetupRequest>,
 ) -> Result<(CookieJar, Json<Me>), ApiError> {
     if state.store().owner().await?.is_some() {
         return Err(setup_done());
@@ -78,7 +77,7 @@ async fn setup(
     }
 
     let timezone = request.timezone.trim();
-    let mut issues = Vec::new();
+    let mut issues = request.profile.validate();
     if let Err(message) = validate_password(&request.password) {
         issues.push(issue("password", message));
     }
@@ -94,7 +93,10 @@ async fn setup(
 
     let password_hash = crate::auth::hash_password(request.password).await?;
     let now = state.clock().now();
+    let Profile { full_name, email } = request.profile;
     let owner = Owner {
+        full_name: full_name.clone(),
+        email: email.clone(),
         password_hash,
         created_at: now,
     };
@@ -116,6 +118,8 @@ async fn setup(
     Ok((
         jar,
         Json(Me {
+            full_name,
+            email,
             timezone: timezone.to_owned(),
         }),
     ))
@@ -123,14 +127,6 @@ async fn setup(
 
 fn setup_done() -> ApiError {
     ApiError::conflict("setup_done", "ironpipe is already set up. Sign in instead.")
-}
-
-fn issue(path: &str, message: impl Into<String>) -> Issue {
-    Issue {
-        path: path.to_owned(),
-        node_id: None,
-        message: message.into(),
-    }
 }
 
 fn code_matches(expected: &str, provided: Option<&str>) -> bool {

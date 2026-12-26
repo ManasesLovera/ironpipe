@@ -19,7 +19,7 @@ async fn setup_state_turns_from_required_to_done() {
 
     let created = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "America/Santo_Domingo" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "America/Santo_Domingo" }))
         .send()
         .await;
     assert_eq!(created.status, StatusCode::OK, "{}", created.text);
@@ -37,6 +37,10 @@ async fn setup_state_turns_from_required_to_done() {
         .await;
     assert_eq!(me.status, StatusCode::OK);
     assert_eq!(me.json["timezone"], json!("America/Santo_Domingo"));
+    for body in [&created.json, &me.json] {
+        assert_eq!(body["full_name"], json!("Ada Lovelace"));
+        assert_eq!(body["email"], json!("ada@example.com"));
+    }
 }
 
 #[tokio::test]
@@ -44,7 +48,7 @@ async fn setup_cookie_is_httponly_lax_and_not_secure_over_http() {
     let app = TestApp::new().await;
     let response = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
         .send()
         .await;
     assert_eq!(response.status, StatusCode::OK);
@@ -65,7 +69,7 @@ async fn setup_cookie_is_secure_over_https() {
     .await;
     let response = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
         .send()
         .await;
     assert_eq!(response.status, StatusCode::OK);
@@ -80,7 +84,7 @@ async fn setup_can_only_succeed_once_after_setup() {
 
     let again = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": "another password", "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": "another password", "timezone": "UTC" }))
         .send()
         .await;
     assert_eq!(again.status, StatusCode::CONFLICT);
@@ -91,7 +95,7 @@ async fn setup_can_only_succeed_once_after_setup() {
 #[tokio::test]
 async fn concurrent_setup_succeeds_only_once() {
     let app = TestApp::new().await;
-    let body = || json!({ "password": PASSWORD, "timezone": "UTC" });
+    let body = || json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" });
 
     let (first, second) = tokio::join!(
         app.call(Method::POST, "/api/setup").json(body()).send(),
@@ -114,7 +118,7 @@ async fn setup_validates_password_and_timezone() {
     let app = TestApp::new().await;
     let response = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": "short", "timezone": "Mars/Olympus" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": "short", "timezone": "Mars/Olympus" }))
         .send()
         .await;
     assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -176,7 +180,7 @@ async fn non_local_bind_requires_the_printed_setup_code() {
 
     let missing = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
         .send()
         .await;
     assert_eq!(missing.status, StatusCode::FORBIDDEN);
@@ -185,7 +189,7 @@ async fn non_local_bind_requires_the_printed_setup_code() {
     let wrong = app
         .call(Method::POST, "/api/setup")
         .json(json!({
-            "password": PASSWORD,
+            "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD,
             "timezone": "UTC",
             "setup_code": "000000000000"
         }))
@@ -196,7 +200,7 @@ async fn non_local_bind_requires_the_printed_setup_code() {
 
     let ok = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC", "setup_code": code }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC", "setup_code": code }))
         .send()
         .await;
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);
@@ -219,14 +223,14 @@ async fn wrong_setup_codes_are_rate_limited() {
     for _ in 0..5 {
         let response = app
             .call(Method::POST, "/api/setup")
-            .json(json!({ "password": PASSWORD, "timezone": "UTC", "setup_code": "wrong" }))
+            .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC", "setup_code": "wrong" }))
             .send()
             .await;
         assert_eq!(response.status, StatusCode::FORBIDDEN);
     }
     let limited = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC", "setup_code": code }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC", "setup_code": code }))
         .send()
         .await;
     assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
@@ -236,7 +240,7 @@ async fn wrong_setup_codes_are_rate_limited() {
     app.clock.advance(Duration::from_secs(60));
     let ok = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC", "setup_code": code }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC", "setup_code": code }))
         .send()
         .await;
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);
@@ -248,7 +252,7 @@ async fn local_setup_does_not_need_a_code() {
     assert!(app.state.setup_code().is_none());
     let ok = app
         .call(Method::POST, "/api/setup")
-        .json(json!({ "password": PASSWORD, "timezone": "UTC", "setup_code": "ignored" }))
+        .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC", "setup_code": "ignored" }))
         .send()
         .await;
     assert_eq!(ok.status, StatusCode::OK);
@@ -265,7 +269,7 @@ async fn concurrent_wrong_setup_codes_cannot_bypass_the_rate_limit() {
     let requests = (0..10).map(|_| {
         app.call(Method::POST, "/api/setup")
             .json(json!({
-                "password": PASSWORD,
+                "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD,
                 "timezone": "UTC",
                 "setup_code": "wrong"
             }))
@@ -291,4 +295,65 @@ async fn concurrent_wrong_setup_codes_cannot_bypass_the_rate_limit() {
     assert_eq!(rejected, 5, "only five setup code checks may run");
     assert_eq!(limited, 5);
     assert_eq!(app.get("/api/setup").await.json["required"], json!(true));
+}
+
+#[tokio::test]
+async fn setup_requires_a_valid_name_and_email() {
+    let app = TestApp::new().await;
+    let long_name = "a".repeat(121);
+    let long_email = format!("{}@example.com", "a".repeat(243));
+    let cases = [
+        (None, None),
+        (Some("   "), Some("")),
+        (Some(long_name.as_str()), Some(long_email.as_str())),
+        (Some(""), Some("ada")),
+        (Some(""), Some("@example.com")),
+        (Some(""), Some("ada@example")),
+        (Some(""), Some("ada@.com")),
+        (Some(""), Some("ada@example.")),
+        (Some(""), Some("ada@@example.com")),
+        (Some(""), Some("ada lovelace@example.com")),
+    ];
+    for (full_name, email) in cases {
+        let mut body = json!({ "password": PASSWORD, "timezone": "UTC" });
+        if let Some(full_name) = full_name {
+            body["full_name"] = json!(full_name);
+        }
+        if let Some(email) = email {
+            body["email"] = json!(email);
+        }
+        let response = app.call(Method::POST, "/api/setup").json(body).send().await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{email:?}"
+        );
+        let paths: Vec<_> = response.json["error"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|issue| issue["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, ["full_name", "email"], "{email:?}");
+    }
+    assert_eq!(app.get("/api/setup").await.json["required"], json!(true));
+}
+
+#[tokio::test]
+async fn setup_trims_the_profile_and_counts_characters() {
+    let app = TestApp::new().await;
+    let name = "é".repeat(120);
+    let created = app
+        .call(Method::POST, "/api/setup")
+        .json(json!({
+            "full_name": format!("  {name}  "),
+            "email": " a@b.co ",
+            "password": PASSWORD,
+            "timezone": "UTC",
+        }))
+        .send()
+        .await;
+    assert_eq!(created.status, StatusCode::OK, "{}", created.text);
+    assert_eq!(created.json["full_name"], json!(name));
+    assert_eq!(created.json["email"], json!("a@b.co"));
 }
