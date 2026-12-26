@@ -61,7 +61,7 @@ without waiting for the rest of the earlier wave.
 | [31](tasks/31-security.md) | Security review and fixes | 9 | 30 | `feat/31-security-review-and-fixes` | done |
 | [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `feat/32-performance-and-resource-limits` | done |
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
-| [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `build/35-packaging` | todo |
+| [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `feat/35-packaging-and-release-files` | done |
 | [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
 
 ## Decisions
