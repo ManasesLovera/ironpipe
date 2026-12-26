@@ -4,7 +4,8 @@ import preact from "@preact/preset-vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 
-const server = "http://127.0.0.1:7878";
+// The browser test of the dev setup points the proxy at a server on a free port.
+const server = process.env.IRONPIPE_DEV_SERVER ?? "http://127.0.0.1:7878";
 
 const preactCompatPath = fileURLToPath(new URL("./src/lib/preact-compat.ts", import.meta.url));
 

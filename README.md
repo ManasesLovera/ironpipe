@@ -53,6 +53,9 @@ server:
   --input '{"name":"Ada"}'
 ```
 
+For development, `just dev` runs the server and the editor with live
+reload; open <http://localhost:5173>.
+
 Checks are available as `just check` and `just e2e`. See the
 [quick start](docs/guide/getting-started.md) and
 [command line](docs/guide/cli.md) for all commands and flags.

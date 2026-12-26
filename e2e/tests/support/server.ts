@@ -77,7 +77,11 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export class ApiClient {
   private cookie: string | null = null;
 
-  constructor(readonly baseUrl: string) {}
+  /** `origin` differs from `baseUrl` when the public URL is another address, such as Vite's. */
+  constructor(
+    readonly baseUrl: string,
+    private readonly origin = baseUrl,
+  ) {}
 
   sessionToken(): string | null {
     if (!this.cookie) return null;
@@ -97,7 +101,7 @@ export class ApiClient {
     const headers: Record<string, string> = { ...options.headers };
     if (options.body !== undefined) headers["content-type"] = "application/json";
     if (this.cookie) headers.cookie = this.cookie;
-    if (method !== "GET" && method !== "HEAD") headers.origin = this.baseUrl;
+    if (method !== "GET" && method !== "HEAD") headers.origin = this.origin;
     const response = await fetch(`${this.baseUrl}${route}`, {
       method,
       headers,
@@ -321,6 +325,8 @@ export interface ServerOptions {
   listenHost?: string;
   /** Extra environment variables for the server process. */
   env?: Record<string, string>;
+  /** Public URL the server is started with. Defaults to its own address. */
+  publicUrl?: string;
 }
 
 export class IronpipeServer {
@@ -330,6 +336,8 @@ export class IronpipeServer {
   readonly port: number;
   readonly listenHost: string;
   readonly publicUrl: string;
+  /** Where the server itself answers, whatever the public URL is. */
+  readonly listenUrl: string;
   readonly api: ApiClient;
   private child: ChildProcess | null = null;
   private exit: Promise<void> | null = null;
@@ -345,8 +353,9 @@ export class IronpipeServer {
     this.logPath = path.join(this.workDir, "server.log");
     this.port = port;
     this.listenHost = options.listenHost ?? "127.0.0.1";
-    this.publicUrl = `http://127.0.0.1:${port}`;
-    this.api = new ApiClient(this.publicUrl);
+    this.listenUrl = `http://127.0.0.1:${port}`;
+    this.publicUrl = options.publicUrl ?? this.listenUrl;
+    this.api = new ApiClient(this.listenUrl, this.publicUrl);
     const baseEnv: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {
       if (value === undefined) continue;
@@ -431,7 +440,7 @@ export class IronpipeServer {
         throw new Error(`ironpipe exited during startup.\n${this.logTail()}`);
       }
       try {
-        const response = await fetch(`${this.publicUrl}/healthz`);
+        const response = await fetch(`${this.listenUrl}/healthz`);
         if (response.ok) return;
         lastError = new Error(`healthz returned ${response.status}`);
       } catch (error) {
