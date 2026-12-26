@@ -1,0 +1,33 @@
+# Version control and local build output
+.git
+.gitignore
+target
+
+# Node and web build output is produced inside the image
+node_modules
+web/node_modules
+e2e/node_modules
+web/dist
+web/coverage
+bun.lockb
+
+# Tests, benchmarks, fuzzing, and project planning
+e2e/tests
+e2e/test-results
+e2e/playwright-report
+.e2e
+fuzz
+benches
+plan
+docs
+.github
+
+# Local data, secrets, and editors
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+ironpipe.toml
+.idea
+.vscode
