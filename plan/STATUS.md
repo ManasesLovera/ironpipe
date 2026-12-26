@@ -59,7 +59,7 @@ without waiting for the rest of the earlier wave.
 | [30](tasks/30-e2e.md) | End-to-end tests | 8 | 12, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 37 | `feat/30-end-to-end-tests` | done |
 | [34](tasks/34-operations.md) | Backup, retention, and monitoring | 8 | 12, 13, 15, 24 | `feat/34-backup-retention-and-monitoring` | done |
 | [31](tasks/31-security.md) | Security review and fixes | 9 | 30 | `feat/31-security-review-and-fixes` | done |
-| [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `perf/32-performance` | todo |
+| [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `feat/32-performance-and-resource-limits` | done |
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `build/35-packaging` | todo |
 | [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
