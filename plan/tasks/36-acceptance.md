@@ -1,6 +1,7 @@
 # Task 36: Final acceptance
 
-Confirm that the finished app matches the plan.
+Confirm that the finished app matches the plan. Parked: this task was stopped after
+three rejected rounds and is superseded by [49](49-acceptance-round-2.md).
 
 | Field | Value |
 | --- | --- |

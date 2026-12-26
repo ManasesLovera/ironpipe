@@ -71,7 +71,7 @@ without waiting for the rest of the earlier wave.
 | [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `feat/32-performance-and-resource-limits` | done |
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `feat/35-packaging-and-release-files` | done |
-| [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
+| [36](tasks/36-acceptance.md) | Final acceptance (parked; superseded by 49) | 11 | 35 | `docs/36-acceptance` | blocked |
 | [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | doing |
 | [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | doing |
 | [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | todo |
@@ -93,6 +93,7 @@ without waiting for the rest of the earlier wave.
 - The harness names the branches, so they can differ from the ones planned here.
 - License: MIT OR Apache-2.0.
 - Dates and times stay on `chrono`, because `croner` builds on it.
+- Task 36 final acceptance was stopped after three rejected rounds and is parked. Its branch was deleted. Task 49 repeats final acceptance for phase 1 and phase 2 after task 48.
 - Phase 2 agents are separate from workflows; workflow tools run published workflow versions.
 - Model choices use existing OpenAI-compatible `ai` credentials with ordered fallbacks; provider
   presets are base URLs, not new adapter code.
