@@ -52,10 +52,11 @@ text.
 | --- | --- |
 | `GET /healthz` | Liveness and version |
 | `GET /api/setup` | First-run state `{ required, code_required }` |
-| `POST /api/setup` | Create owner: `password`, `timezone`, `setup_code` |
+| `POST /api/setup` | Create owner; needs `full_name` and `email` |
 | `POST /api/login` | Sign in with `password` |
 | `POST /api/logout` | Sign out |
-| `GET /api/me` | Workspace timezone |
+| `GET /api/me` | Owner `full_name` and `email`, and workspace `timezone` |
+| `PUT /api/me` | Update `full_name` and `email` |
 | `POST /api/password` | Change password |
 | `GET /api/sessions` | Active sessions |
 | `DELETE /api/sessions/{id}` | Sign out one session |
@@ -209,7 +210,12 @@ Create the owner, create a workflow from a file, and run it:
 curl --silent --cookie-jar cookies.txt \
   --header 'Content-Type: application/json' \
   --header 'Origin: http://localhost:7878' \
-  --data '{"password":"correct horse battery","timezone":"UTC"}' \
+  --data '{
+    "full_name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "password": "correct horse battery",
+    "timezone": "UTC"
+  }' \
   http://localhost:7878/api/setup
 
 curl --silent --cookie cookies.txt \

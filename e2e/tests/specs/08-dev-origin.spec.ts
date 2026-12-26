@@ -17,6 +17,8 @@ test("creates a workflow through the Vite dev server", async ({ page }, testInfo
     await page.goto(vite.url, { timeout: 60_000 });
     await page.getByLabel("Password", { exact: true }).fill(DEFAULT_PASSWORD, { timeout: 60_000 });
     await page.getByLabel("Confirm password").fill(DEFAULT_PASSWORD);
+    await page.getByLabel("Full name").fill("Ada Lovelace");
+    await page.getByLabel("Email").fill("ada@example.com");
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Workflows" })).toBeVisible({
       timeout: 30_000,

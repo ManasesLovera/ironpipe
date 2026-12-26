@@ -271,7 +271,13 @@ impl Api {
     fn setup(port: u16) -> Result<Self> {
         let state = request(port, "GET", "/api/setup", None, None, false)?;
         let value: Value = serde_json::from_str(&state.body)?;
-        let body = json!({ "password": PASSWORD, "timezone": "UTC" }).to_string();
+        let body = json!({
+            "full_name": "Bench Owner",
+            "email": "bench@example.com",
+            "password": PASSWORD,
+            "timezone": "UTC",
+        })
+        .to_string();
         let response = if value["required"].as_bool() == Some(true) {
             request(port, "POST", "/api/setup", Some(&body), None, false)?
         } else {

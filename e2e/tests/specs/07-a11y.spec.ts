@@ -37,6 +37,8 @@ test.describe("accessibility", () => {
     for (const theme of THEMES) {
       await openWithTheme(page, server.baseUrl, "/setup", theme);
       await expect(page.getByRole("heading", { level: 1, name: "Set up ironpipe" })).toBeVisible();
+      await expect(page.getByLabel("Full name")).toBeVisible();
+      await expect(page.getByLabel("Email")).toBeVisible();
       await expectAccessible(page, `setup (${theme})`);
     }
 
@@ -238,6 +240,8 @@ test.describe("accessibility", () => {
         ready: async () => {
           await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
           await expect(page.getByText("Appearance")).toBeVisible();
+          await expect(page.getByLabel("Full name")).toBeVisible();
+          await expect(page.getByLabel("Email")).toBeVisible();
         },
       },
       {

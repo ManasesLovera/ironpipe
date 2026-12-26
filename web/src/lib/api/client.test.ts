@@ -53,7 +53,7 @@ it("has a typed call and a mock for every documented route", async () => {
   await api.health();
   await api.setupState();
   setSession("fresh");
-  await api.setup({ password: "long enough", timezone: "UTC" });
+  await api.setup({ full_name: "Ada", email: "ada@example.com", password: "long enough", timezone: "UTC" });
   await api.login("long enough");
   await api.me();
   await api.updateMe({ full_name: "Ada Lovelace", email: "ada@example.com" });

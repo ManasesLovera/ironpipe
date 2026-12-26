@@ -94,7 +94,13 @@ export async function completeSetup(api, setupCode) {
   if (!before.required) throw new Error("expected a fresh server to require setup");
   await api.request("/api/setup", {
     method: "POST",
-    body: { password: PASSWORD, timezone: "UTC", ...(setupCode ? { setup_code: setupCode } : {}) },
+    body: {
+      full_name: "Smoke Owner",
+      email: "smoke@example.com",
+      password: PASSWORD,
+      timezone: "UTC",
+      ...(setupCode ? { setup_code: setupCode } : {}),
+    },
   });
   return api.request("/api/me");
 }

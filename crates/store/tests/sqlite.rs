@@ -538,3 +538,46 @@ async fn owner_create_once_and_wal_mode_enabled() {
 
     assert!(store.owner().await.expect("owner").is_none());
 }
+
+#[tokio::test]
+async fn upgrading_an_owner_without_a_profile_keeps_the_account() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let initial = dir.path().join("migrations");
+    std::fs::create_dir(&initial).expect("migrations dir");
+    std::fs::write(
+        initial.join("0001_initial.sql"),
+        include_str!("../migrations/0001_initial.sql"),
+    )
+    .expect("copy the first migration");
+    let path = dir.path().join("ironpipe.db");
+    let pool = SqlitePoolOptions::new()
+        .connect(&format!("sqlite://{}?mode=rwc", path.display()))
+        .await
+        .expect("create database");
+    sqlx::migrate::Migrator::new(initial.as_path())
+        .await
+        .expect("load migrations")
+        .run(&pool)
+        .await
+        .expect("apply the first migration");
+    sqlx::query("INSERT INTO owner (id, password_hash, created_at) VALUES (1, 'old-hash', 0)")
+        .execute(&pool)
+        .await
+        .expect("insert an old owner");
+    pool.close().await;
+
+    let store = SqliteStore::open(&path).await.expect("upgrade");
+    let owner = store.owner().await.expect("read").expect("owner");
+    assert_eq!(owner.password_hash, "old-hash");
+    assert_eq!((owner.full_name.as_str(), owner.email.as_str()), ("", ""));
+    store
+        .set_profile("Ada Lovelace".into(), "ada@example.com".into())
+        .await
+        .expect("set profile");
+    store.close().await;
+
+    let reopened = SqliteStore::open(&path).await.expect("reopen");
+    let owner = reopened.owner().await.expect("read").expect("owner");
+    assert_eq!(owner.full_name, "Ada Lovelace");
+    assert_eq!(owner.email, "ada@example.com");
+}

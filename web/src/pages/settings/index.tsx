@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/ui/page-header";
 
 import { AboutSection } from "./AboutSection";
+import { AccountSettings } from "./AccountSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { PasswordSettings } from "./PasswordSettings";
@@ -15,6 +16,7 @@ export function SettingsPage() {
         description="Server preferences, your account, and API access."
       />
       <div className="flex flex-col gap-8">
+        <AccountSettings />
         <GeneralSettings />
         <AppearanceSettings />
         <PasswordSettings />

@@ -733,13 +733,32 @@ pub async fn schedules(store: impl Store) {
 pub async fn auth(store: impl Store) {
     assert_eq!(store.owner().await.unwrap(), None);
     assert!(store.set_password_hash("x".into()).await.is_err());
+    assert!(matches!(
+        store.set_profile("A".into(), "a@b.co".into()).await,
+        Err(StoreError::NotFound { .. })
+    ));
     let owner = Owner {
+        full_name: "Ada Lovelace".into(),
+        email: "ada@example.com".into(),
         password_hash: "hash".into(),
         created_at: at(1),
     };
     store.create_owner(owner.clone()).await.unwrap();
-    let again = store.create_owner(owner).await;
+    assert_eq!(store.owner().await.unwrap(), Some(owner.clone()));
+    let again = store.create_owner(owner.clone()).await;
     assert!(matches!(again, Err(StoreError::AlreadyExists(_))));
+    store
+        .set_profile("Grace Hopper".into(), "grace@example.com".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        store.owner().await.unwrap(),
+        Some(Owner {
+            full_name: "Grace Hopper".into(),
+            email: "grace@example.com".into(),
+            ..owner
+        })
+    );
     store.set_password_hash("new".into()).await.unwrap();
     let stored = store.owner().await.unwrap().unwrap();
     assert_eq!(stored.password_hash, "new");
@@ -832,6 +851,8 @@ pub async fn concurrency(store: impl Store) {
     let owners = race(&store, |store, _| async move {
         store
             .create_owner(Owner {
+                full_name: "A".into(),
+                email: "a@example.com".into(),
                 password_hash: "h".into(),
                 created_at: at(1),
             })

@@ -101,7 +101,7 @@ impl TestApp {
         let response = self
             .call(Method::POST, "/api/setup")
             .json(json!({
-                "password": "correct horse battery",
+                "full_name": "Ada Lovelace", "email": "ada@example.com", "password": "correct horse battery",
                 "timezone": "UTC",
             }))
             .send()

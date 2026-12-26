@@ -37,7 +37,9 @@ fn decode_token(row: &SqliteRow) -> Result<ApiToken, StoreError> {
 #[async_trait]
 impl AuthStore for SqliteStore {
     async fn create_owner(&self, owner: Owner) -> Result<(), StoreError> {
-        sqlx::query("INSERT INTO owner (id, password_hash, created_at) VALUES (1, ?, ?)")
+        sqlx::query("INSERT INTO owner (id, full_name, email, password_hash, created_at) VALUES (1, ?, ?, ?, ?)")
+            .bind(&owner.full_name)
+            .bind(&owner.email)
             .bind(&owner.password_hash)
             .bind(to_ms(truncate(owner.created_at)))
             .execute(self.writer())
@@ -48,18 +50,36 @@ impl AuthStore for SqliteStore {
     }
 
     async fn owner(&self) -> Result<Option<Owner>, StoreError> {
-        let row = sqlx::query("SELECT password_hash, created_at FROM owner WHERE id = 1")
-            .fetch_optional(self.reader())
-            .await
-            .map_err(map_sqlx)?;
+        let row = sqlx::query(
+            "SELECT full_name, email, password_hash, created_at FROM owner WHERE id = 1",
+        )
+        .fetch_optional(self.reader())
+        .await
+        .map_err(map_sqlx)?;
 
         match row {
             Some(row) => Ok(Some(Owner {
+                full_name: text(&row, "full_name")?,
+                email: text(&row, "email")?,
                 password_hash: text(&row, "password_hash")?,
                 created_at: from_ms(int(&row, "created_at")?)?,
             })),
             None => Ok(None),
         }
+    }
+
+    async fn set_profile(&self, full_name: String, email: String) -> Result<(), StoreError> {
+        let result = sqlx::query("UPDATE owner SET full_name = ?, email = ? WHERE id = 1")
+            .bind(&full_name)
+            .bind(&email)
+            .execute(self.writer())
+            .await
+            .map_err(map_sqlx)?;
+
+        if result.rows_affected() == 0 {
+            return Err(StoreError::not_found("owner", ""));
+        }
+        Ok(())
     }
 
     async fn set_password_hash(&self, hash: String) -> Result<(), StoreError> {

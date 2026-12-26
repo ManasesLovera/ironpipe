@@ -9,7 +9,7 @@ use axum::{
 use axum_extra::extract::cookie::CookieJar;
 use chrono::{DateTime, Utc};
 use ironpipe_core::{
-    SessionId, TokenId,
+    Issue, SessionId, TokenId,
     store::{ApiToken, StoreError},
 };
 use serde::{Deserialize, Serialize};
@@ -28,8 +28,67 @@ use crate::{
 /// The signed-in owner's view of the server.
 #[derive(Debug, Serialize)]
 pub(crate) struct Me {
+    /// Owner's full name; empty until set on a migrated server.
+    pub(crate) full_name: String,
+    /// Owner's email; empty until set on a migrated server.
+    pub(crate) email: String,
     /// Workspace timezone.
     pub(crate) timezone: String,
+}
+
+const MAX_NAME_CHARS: usize = 120;
+const MIN_EMAIL_CHARS: usize = 3;
+const MAX_EMAIL_CHARS: usize = 254;
+
+/// The editable owner profile.
+#[derive(Default, Deserialize)]
+pub(crate) struct Profile {
+    #[serde(default)]
+    pub(crate) full_name: String,
+    #[serde(default)]
+    pub(crate) email: String,
+}
+
+impl Profile {
+    /// Trims both fields and reports what is wrong with them.
+    pub(crate) fn validate(&mut self) -> Vec<Issue> {
+        self.full_name = self.full_name.trim().to_owned();
+        self.email = self.email.trim().to_owned();
+        let mut issues = Vec::new();
+        if !(1..=MAX_NAME_CHARS).contains(&self.full_name.chars().count()) {
+            issues.push(issue(
+                "full_name",
+                format!("Enter your full name, up to {MAX_NAME_CHARS} characters."),
+            ));
+        }
+        if !is_email(&self.email) {
+            issues.push(issue(
+                "email",
+                "Enter a valid email, such as ada@example.com.",
+            ));
+        }
+        issues
+    }
+}
+
+fn is_email(email: &str) -> bool {
+    (MIN_EMAIL_CHARS..=MAX_EMAIL_CHARS).contains(&email.chars().count())
+        && !email.contains(|c: char| c.is_whitespace() || c.is_control())
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && !domain.contains('@')
+                && domain.contains('.')
+                && domain.split('.').all(|label| !label.is_empty())
+        })
+}
+
+/// A field error for [`ApiError::validation`].
+pub(crate) fn issue(path: &str, message: impl Into<String>) -> Issue {
+    Issue {
+        path: path.to_owned(),
+        node_id: None,
+        message: message.into(),
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -93,7 +152,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/login", post(login))
         .route("/api/logout", post(logout))
-        .route("/api/me", get(me))
+        .route("/api/me", get(me).put(update_me))
         .route("/api/password", post(change_password))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/{id}", delete(delete_session))
@@ -133,7 +192,14 @@ async fn login(
     let token = start_session(&state, user_agent(&headers), client.recorded()).await?;
     let timezone = state.timezone().await?;
     let jar = jar.add(session_cookie(state.config(), token));
-    Ok((jar, Json(Me { timezone })))
+    Ok((
+        jar,
+        Json(Me {
+            full_name: owner.full_name,
+            email: owner.email,
+            timezone,
+        }),
+    ))
 }
 
 async fn logout(
@@ -154,8 +220,40 @@ async fn logout(
 }
 
 async fn me(State(state): State<AppState>) -> Result<Json<Me>, ApiError> {
+    let owner = state
+        .store()
+        .owner()
+        .await?
+        .ok_or_else(|| ApiError::internal("the owner account is missing"))?;
     let timezone = state.timezone().await?;
-    Ok(Json(Me { timezone }))
+    Ok(Json(Me {
+        full_name: owner.full_name,
+        email: owner.email,
+        timezone,
+    }))
+}
+
+async fn update_me(
+    State(state): State<AppState>,
+    ApiJson(mut profile): ApiJson<Profile>,
+) -> Result<Json<Me>, ApiError> {
+    let issues = profile.validate();
+    if !issues.is_empty() {
+        return Err(ApiError::validation(
+            "Fix the highlighted fields and try again.",
+            issues,
+        ));
+    }
+    let timezone = state.timezone().await?;
+    state
+        .store()
+        .set_profile(profile.full_name.clone(), profile.email.clone())
+        .await?;
+    Ok(Json(Me {
+        full_name: profile.full_name,
+        email: profile.email,
+        timezone,
+    }))
 }
 
 async fn change_password(

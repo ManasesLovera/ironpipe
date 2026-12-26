@@ -181,6 +181,7 @@ export function createData() {
     credentials: [
       { id: "cred_ai", name: "Local Ollama", type: "ai", fields_set: ["base_url"], used_by: [{ id: "wf_report", name: report.name }], created_at: at(NOW - 86_400_000), updated_at: at(NOW - 86_400_000) },
     ] as T.Credential[],
+    profile: { full_name: "Ada Lovelace", email: "ada@example.com" } as T.ProfileRequest,
     variables: { support_email: "help@example.com" } as T.Variables,
     settings: {
       timezone: settings.timezone,

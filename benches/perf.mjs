@@ -157,7 +157,7 @@ class Api {
     if (state.required) {
       await this.request("/api/setup", {
         method: "POST",
-        body: { password: PASSWORD, timezone: "UTC" },
+        body: { full_name: "Bench Owner", email: "bench@example.com", password: PASSWORD, timezone: "UTC" },
       });
     } else {
       await this.request("/api/login", { method: "POST", body: { password: PASSWORD } });

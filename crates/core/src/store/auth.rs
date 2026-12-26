@@ -19,6 +19,10 @@ impl fmt::Debug for TokenHash {
 /// The single owner account.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Owner {
+    /// Full name; empty for owners created before profiles existed.
+    pub full_name: String,
+    /// Email address; empty for owners created before profiles existed.
+    pub email: String,
     /// Argon2id hash in PHC text form.
     pub password_hash: String,
     /// Setup time.
@@ -76,6 +80,10 @@ pub trait AuthStore: Send + Sync {
 
     /// The owner, once set up.
     async fn owner(&self) -> Result<Option<Owner>, StoreError>;
+
+    /// Replaces the full name and email; [`StoreError::NotFound`] before setup.
+    /// The caller validates them.
+    async fn set_profile(&self, full_name: String, email: String) -> Result<(), StoreError>;
 
     /// Changes the password.
     async fn set_password_hash(&self, hash: String) -> Result<(), StoreError>;

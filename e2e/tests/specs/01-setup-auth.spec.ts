@@ -17,10 +17,14 @@ test.describe("setup and sign-in", () => {
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByText("Use at least 8 characters.")).toBeVisible();
     await expect(page.getByText("The passwords do not match.")).toBeVisible();
+    await expect(page.getByText("Enter your full name, up to 120 characters.")).toBeVisible();
+    await expect(page.getByText("Enter a valid email, such as ada@example.com.")).toBeVisible();
     await expect(page).toHaveURL(/\/setup$/);
 
     await page.getByLabel("Password", { exact: true }).fill(DEFAULT_PASSWORD);
     await page.getByLabel("Confirm password").fill(DEFAULT_PASSWORD);
+    await page.getByLabel("Full name").fill("Ada Lovelace");
+    await page.getByLabel("Email").fill("ada@example.com");
     await page.getByLabel("Timezone").selectOption({ index: 0 });
     expect(await page.getByLabel("Timezone").inputValue()).not.toBe("");
     await page.getByRole("button", { name: "Create account" }).click();
@@ -29,6 +33,10 @@ test.describe("setup and sign-in", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Workflows" })).toBeVisible();
     await expect(page.getByText("No workflows yet")).toBeVisible();
     expect((await blankServer.api.setupState()).required).toBe(false);
+
+    await page.goto(`${blankServer.baseUrl}/settings`);
+    await expect(page.getByLabel("Full name")).toHaveValue("Ada Lovelace");
+    await expect(page.getByLabel("Email")).toHaveValue("ada@example.com");
   });
 
   test("server bound to a non-local address requires the setup code from the log", async ({
@@ -43,6 +51,8 @@ test.describe("setup and sign-in", () => {
     expect(code, `Setup code should be printed in the server log:\n${codeServer.logText()}`).toBeTruthy();
 
     await codeField.fill("000000000000");
+    await page.getByLabel("Full name").fill("Ada Lovelace");
+    await page.getByLabel("Email").fill("ada@example.com");
     await page.getByLabel("Password", { exact: true }).fill(DEFAULT_PASSWORD);
     await page.getByLabel("Confirm password").fill(DEFAULT_PASSWORD);
     await page.getByRole("button", { name: "Create account" }).click();

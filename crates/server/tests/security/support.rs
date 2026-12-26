@@ -147,7 +147,7 @@ impl TestApp {
     pub async fn setup(&self) -> String {
         let response = self
             .call(Method::POST, "/api/setup")
-            .json(json!({ "password": PASSWORD, "timezone": "UTC" }))
+            .json(json!({ "full_name": "Ada Lovelace", "email": "ada@example.com", "password": PASSWORD, "timezone": "UTC" }))
             .send()
             .await;
         assert_eq!(

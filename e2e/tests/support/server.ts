@@ -143,10 +143,22 @@ export class ApiClient {
     return this.request<{ required: boolean; code_required: boolean }>("/api/setup");
   }
 
-  async setup(password: string, timezone = DEFAULT_TIMEZONE, setupCode?: string) {
+  async setup(
+    password: string,
+    timezone = DEFAULT_TIMEZONE,
+    setupCode?: string,
+    fullName = "E2E Owner",
+    email = "owner@example.com",
+  ) {
     return this.request("/api/setup", {
       method: "POST",
-      body: { password, timezone, ...(setupCode ? { setup_code: setupCode } : {}) },
+      body: {
+        full_name: fullName,
+        email,
+        password,
+        timezone,
+        ...(setupCode ? { setup_code: setupCode } : {}),
+      },
     });
   }
 
