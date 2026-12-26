@@ -56,6 +56,7 @@ it("has a typed call and a mock for every documented route", async () => {
   await api.setup({ password: "long enough", timezone: "UTC" });
   await api.login("long enough");
   await api.me();
+  await api.updateMe({ full_name: "Ada Lovelace", email: "ada@example.com" });
   await api.changePassword("long enough", "longer still");
   await api.sessions();
   await api.deleteSession("ses_2");

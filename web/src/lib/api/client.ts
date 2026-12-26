@@ -23,6 +23,7 @@ export const api = {
     request<T.Me>("/api/login", { method: "POST", body: { password }, anonymous: true }),
   logout: () => post("/api/logout"),
   me: (signal?: AbortSignal) => get<T.Me>("/api/me", signal),
+  updateMe: (body: T.ProfileRequest) => put<T.Me>("/api/me", body),
   changePassword: (current_password: string, new_password: string) =>
     // A wrong current password answers 422 or 403, so 401 still means signed out.
     post("/api/password", { current_password, new_password }),

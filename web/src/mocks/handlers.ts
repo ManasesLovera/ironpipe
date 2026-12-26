@@ -136,6 +136,10 @@ export const handlers = [
     return noContent();
   }),
   route("get", "/api/me", () => HttpResponse.json({ timezone: data.settings.timezone })),
+  route("put", "/api/me", async ({ request }) => {
+    await body<T.ProfileRequest>(request);
+    return HttpResponse.json({ timezone: data.settings.timezone });
+  }),
   route("post", "/api/password", noContent),
   route("get", "/api/sessions", () => HttpResponse.json(data.sessions)),
   route("delete", "/api/sessions/:id", ({ params }) => {

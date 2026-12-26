@@ -94,6 +94,11 @@ export interface Me {
   timezone: string;
 }
 
+export interface ProfileRequest {
+  full_name: string;
+  email: string;
+}
+
 export interface Session {
   id: string;
   created_at: Timestamp;
