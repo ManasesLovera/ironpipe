@@ -543,10 +543,13 @@ async function measureIdle({ seconds = 30 } = {}) {
         db: dbStats(server.dataDir),
       });
       const last = samples[samples.length - 1];
+      if (last.vm_rss_kb == null || last.vm_hwm_kb == null) {
+        throw new Error("could not read VmRSS/VmHWM from /proc for the idle server");
+      }
       return {
         seconds,
-        rss_mib: round((last.vm_rss_kb ?? 0) / 1024),
-        hwm_mib: round((last.vm_hwm_kb ?? 0) / 1024),
+        rss_mib: round(last.vm_rss_kb / 1024),
+        hwm_mib: round(last.vm_hwm_kb / 1024),
         samples,
       };
     },

@@ -179,7 +179,7 @@ impl Drop for TempRoot {
 }
 
 struct Server {
-    child: Child,
+    child: Option<Child>,
     port: u16,
 }
 
@@ -208,10 +208,18 @@ impl Server {
             .stdout(Stdio::from(log_out))
             .stderr(Stdio::from(log_err))
             .spawn()?;
-        let mut server = Self { child, port };
+        let mut server = Self {
+            child: Some(child),
+            port,
+        };
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            if let Some(status) = server.child.try_wait()? {
+            let exited = server
+                .child
+                .as_mut()
+                .ok_or("server child was already stopped")?
+                .try_wait()?;
+            if let Some(status) = exited {
                 let log = fs::read_to_string(&log_path).unwrap_or_default();
                 return Err(format!("server exited during startup ({status}): {log}").into());
             }
@@ -228,16 +236,29 @@ impl Server {
         }
     }
 
+    fn shutdown(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     fn stop(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.shutdown();
     }
 
     fn rss_mib(&self) -> Option<f64> {
-        let status = fs::read_to_string(format!("/proc/{}/status", self.child.id())).ok()?;
+        let pid = self.child.as_ref()?.id();
+        let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
         let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
         let kb: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
         Some(kb / 1024.0)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -433,7 +454,9 @@ fn main() -> Result<()> {
     let (server, first_startup_ms) = Server::spawn(&binary, temp.path(), "main")?;
     let api = Api::setup(server.port)?;
     std::thread::sleep(Duration::from_millis(1000));
-    let idle_rss = server.rss_mib().unwrap_or(0.0);
+    let idle_rss = server
+        .rss_mib()
+        .ok_or("could not read VmRSS from /proc for the server process")?;
 
     let hook_path = format!("bench-check-{}", std::process::id());
     let workflow_id = api.create_workflow(&webhook_workflow(&hook_path))?;

@@ -374,7 +374,9 @@ times the measured disk `fsync` time plus scheduling; the slow tail (up to
 
 The experiment was reverted and the baseline binary rebuilt before the final
 measurements and the long load test; no production source file is changed in
-this branch. Raw event stream and script output are in `benches/results/`.
+this branch. The temporary experiment's raw outputs were not kept; the table
+above records the values captured during the experiment. Baseline outputs for
+the final runs are in `benches/results/`.
 
 The same temporary `Normal` build was used to profile 10,000-item manual runs
 with the script step varied:
