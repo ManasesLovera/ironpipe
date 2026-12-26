@@ -1,0 +1,206 @@
+name: Release
+
+# Builds release artifacts only: binaries for each platform, checksums, an SBOM,
+# and third-party license notices. It never creates a GitHub Release, pushes a
+# container image, or uploads to a package registry; artifacts are kept as
+# workflow artifacts for a maintainer to review and publish by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for the artifacts (defaults to Cargo.toml)"
+        required: false
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: 2
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Prepare version and web editor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-}"
+          if [ -z "$version" ]; then
+            version="$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z.+-]*$'; then
+            echo "::error::invalid version label: $version"
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version v$version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build web editor
+        run: |
+          bun install --frozen-lockfile
+          bun run --bun --filter web build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 7
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Install Rust target
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build binary
+        run: cargo build --release --locked -p ironpipe-cli --bin ironpipe --target ${{ matrix.target }}
+      - name: Package archive
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          extension=""
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            extension=".exe"
+          fi
+          archive="ironpipe-${VERSION}-${{ matrix.target }}"
+          mkdir -p "dist/$archive"
+          cp "target/${{ matrix.target }}/release/ironpipe${extension}" "dist/$archive/"
+          cp LICENSE-MIT LICENSE-APACHE README.md "dist/$archive/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            powershell.exe -NoProfile -Command "Compress-Archive -Path 'dist/$archive' -DestinationPath 'dist/$archive.zip' -Force"
+          else
+            tar -C dist -czf "dist/$archive.tar.gz" "$archive"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ironpipe-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  materials:
+    name: Checksums, SBOM, and license notices
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install web dependencies for license files
+        run: bun install --frozen-lockfile
+      - name: Fetch crate sources for license files
+        run: |
+          rustup toolchain install
+          cargo fetch --locked
+      - name: Generate SBOM and third-party license notices
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node packaging/generate-materials.mjs --out dist --version "$VERSION"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ironpipe-*
+          path: dist
+          merge-multiple: true
+      - name: Write checksums
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f \
+            \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.cdx.json' -o -name '*-third-party-licenses.txt' \) \
+            -printf '%f\n' | sort | xargs -r sha256sum > "ironpipe-${VERSION}-checksums.txt"
+          cat "ironpipe-${VERSION}-checksums.txt"
+          {
+            echo "## Release artifacts for ${VERSION}"
+            echo
+            echo '```text'
+            cat "ironpipe-${VERSION}-checksums.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ironpipe-${{ needs.prepare.outputs.version }}-materials
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  container:
+    name: Container build and smoke test
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Build image (load locally, no push)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: docker build --tag "ironpipe:${VERSION}" .
+      - name: Test container from nothing and data persistence
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node packaging/smoke-container.mjs --image "ironpipe:${VERSION}"
