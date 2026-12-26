@@ -1,0 +1,64 @@
+{
+  "binary": {
+    "path": "/home/mlovera/dev/worktrees/ironpipe/feat/32-performance-and-resource-limits/target/release/ironpipe",
+    "bytes": 40948904,
+    "mib": 39.05,
+    "file": "/home/mlovera/dev/worktrees/ironpipe/feat/32-performance-and-resource-limits/target/release/ironpipe: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=3f4148d6e24692f830be9c8afad8e4aa25517163, not stripped",
+    "mode": "0775"
+  },
+  "web": {
+    "dist": "/home/mlovera/dev/worktrees/ironpipe/feat/32-performance-and-resource-limits/web/dist",
+    "files": 9,
+    "total_bytes": 1361356,
+    "total_mib": 1.298,
+    "gzip_bytes": 545792,
+    "gzip_mib": 0.521,
+    "largest": [
+      {
+        "file": "assets/index-Bq7LCloS.js",
+        "bytes": 1067995,
+        "gzip_bytes": 336273
+      },
+      {
+        "file": "assets/index-R-D6Q4O4.css",
+        "bytes": 94835,
+        "gzip_bytes": 16061
+      },
+      {
+        "file": "assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2",
+        "bytes": 85164,
+        "gzip_bytes": 85176
+      },
+      {
+        "file": "assets/inter-latin-wght-normal-B-_oQOMI.woff2",
+        "bytes": 48368,
+        "gzip_bytes": 48371
+      },
+      {
+        "file": "assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2",
+        "bytes": 40404,
+        "gzip_bytes": 40437
+      },
+      {
+        "file": "assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2",
+        "bytes": 15196,
+        "gzip_bytes": 15219
+      },
+      {
+        "file": "licenses/jetbrains-mono-OFL.txt",
+        "bytes": 4524,
+        "gzip_bytes": 1997
+      },
+      {
+        "file": "licenses/inter-OFL.txt",
+        "bytes": 4477,
+        "gzip_bytes": 1994
+      },
+      {
+        "file": "index.html",
+        "bytes": 393,
+        "gzip_bytes": 264
+      }
+    ]
+  }
+}

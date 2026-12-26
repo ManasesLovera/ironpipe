@@ -1,0 +1,112 @@
+{
+  "seconds": 30,
+  "rss_mib": 21.836,
+  "hwm_mib": 39.949,
+  "samples": [
+    {
+      "at_s": 0,
+      "vm_rss_kb": 22144,
+      "vm_hwm_kb": 40908,
+      "threads": 19,
+      "open_fds": 22,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    },
+    {
+      "at_s": 5.01,
+      "vm_rss_kb": 22172,
+      "vm_hwm_kb": 40908,
+      "threads": 19,
+      "open_fds": 21,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    },
+    {
+      "at_s": 10.03,
+      "vm_rss_kb": 22308,
+      "vm_hwm_kb": 40908,
+      "threads": 18,
+      "open_fds": 21,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    },
+    {
+      "at_s": 15.05,
+      "vm_rss_kb": 22328,
+      "vm_hwm_kb": 40908,
+      "threads": 18,
+      "open_fds": 21,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    },
+    {
+      "at_s": 20.06,
+      "vm_rss_kb": 22348,
+      "vm_hwm_kb": 40908,
+      "threads": 18,
+      "open_fds": 21,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    },
+    {
+      "at_s": 25.08,
+      "vm_rss_kb": 22352,
+      "vm_hwm_kb": 40908,
+      "threads": 18,
+      "open_fds": 21,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    },
+    {
+      "at_s": 30.1,
+      "vm_rss_kb": 22360,
+      "vm_hwm_kb": 40908,
+      "threads": 18,
+      "open_fds": 21,
+      "db": {
+        "files": {
+          "ironpipe.db": 4096,
+          "ironpipe.db-wal": 309032,
+          "ironpipe.db-shm": 32768
+        },
+        "total_bytes": 345896
+      }
+    }
+  ]
+}

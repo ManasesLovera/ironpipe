@@ -1,0 +1,51 @@
+{
+  "workflow": "trigger.webhook (response_mode=last_step) -> action.script -> response",
+  "samples": 20,
+  "first_call_ms": 230.258,
+  "response": {
+    "status": 200,
+    "body": {
+      "got": {
+        "name": "Ana",
+        "value": 2
+      },
+      "keys": [
+        "address",
+        "body",
+        "headers",
+        "method",
+        "query"
+      ]
+    }
+  },
+  "stats": {
+    "count": 20,
+    "min": 112.558,
+    "median": 137.194,
+    "mean": 252.298,
+    "p95": 565.306,
+    "max": 626.387,
+    "values_ms": [
+      112.558,
+      113.271,
+      123.905,
+      124.612,
+      124.847,
+      125.681,
+      127.299,
+      129.315,
+      129.59,
+      130.007,
+      144.381,
+      200.688,
+      230.493,
+      256.026,
+      326.407,
+      456.288,
+      494.397,
+      504.503,
+      565.306,
+      626.387
+    ]
+  }
+}

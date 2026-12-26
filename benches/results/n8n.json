@@ -1,0 +1,53 @@
+{
+  "available": true,
+  "url": "http://127.0.0.1:5678/webhook/ironpipe-hook",
+  "workflow": "n8n 3.7.6 webhook (responseNode) -> Code -> Respond (201)",
+  "samples": 20,
+  "first_call_ms": 7498.525,
+  "response": {
+    "body": {
+      "got": {
+        "name": "Ana",
+        "value": 2
+      },
+      "keys": [
+        "headers",
+        "params",
+        "query",
+        "body",
+        "webhookUrl",
+        "executionMode"
+      ]
+    }
+  },
+  "stats": {
+    "count": 20,
+    "min": 102.924,
+    "median": 155.545,
+    "mean": 226.013,
+    "p95": 547.291,
+    "max": 578.916,
+    "values_ms": [
+      102.924,
+      106.959,
+      113.728,
+      114.929,
+      120.993,
+      123.331,
+      129.996,
+      136.039,
+      136.244,
+      146.386,
+      164.704,
+      169.205,
+      201.931,
+      206.346,
+      243.341,
+      273.733,
+      366.715,
+      536.545,
+      547.291,
+      578.916
+    ]
+  }
+}

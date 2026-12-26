@@ -1,0 +1,27 @@
+{
+  "browser": "160.0.8195.19",
+  "executable": "/home/mlovera/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome",
+  "viewport": "1440x900",
+  "results": [
+    {
+      "nodes": 100,
+      "edges": 99,
+      "load_ms": 829.238,
+      "select_ms": 379.07,
+      "pan_zoom_frames": 121,
+      "pan_zoom_avg_fps": 60,
+      "pan_zoom_frame_ms_p95": 16.8,
+      "pan_zoom_frame_ms_max": 16.8
+    },
+    {
+      "nodes": 250,
+      "edges": 249,
+      "load_ms": 952.031,
+      "select_ms": 628.588,
+      "pan_zoom_frames": 121,
+      "pan_zoom_avg_fps": 60,
+      "pan_zoom_frame_ms_p95": 16.7,
+      "pan_zoom_frame_ms_max": 16.8
+    }
+  ]
+}
