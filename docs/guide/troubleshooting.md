@@ -116,8 +116,14 @@ deleted. Check `metrics_enabled` or the logs for retention counts; see
 
 Draft saves require the current revision. If another browser tab saved
 first, reload the workflow and reapply your change. Requests made with a
-cookie from another origin are rejected; open the app at the configured
-`public_url`.
+cookie from another origin are rejected; open the app at the address the
+server prints at startup (`open ...`).
+
+A public URL saved in Settings overrides `--public-url`,
+`IRONPIPE_PUBLIC_URL`, and `ironpipe.toml`. If the saved URL is wrong,
+either open the app at that address and correct it under Settings, or send
+`PUT /api/settings` with an API token (tokens skip the origin check).
+Restart the server afterwards.
 
 ## Disk full or database errors
 

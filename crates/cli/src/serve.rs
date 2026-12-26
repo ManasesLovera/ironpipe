@@ -80,6 +80,8 @@ async fn serve(args: &ServeArgs) -> Result<(), Box<dyn Error>> {
             format!("could not listen on {listen}: {error}"),
         )
     })?;
+    // Settings saved in the database replace configured values while the state opens.
+    let configured_url = config.public_url.clone();
     let state = AppState::open(config).await?;
 
     let bound = listener.local_addr()?;
@@ -87,6 +89,12 @@ async fn serve(args: &ServeArgs) -> Result<(), Box<dyn Error>> {
     output::stderr_line(format!(
         "ironpipe is listening on http://{bound} (open {public_url})"
     ));
+    if args.public_url.is_some() && state.config().public_url != configured_url {
+        let configured = configured_url.as_str().trim_end_matches('/');
+        output::stderr_line(format!(
+            "warning: the public URL saved in Settings ({public_url}) overrides --public-url {configured}"
+        ));
+    }
     tracing::info!(address = %bound, "server listening");
     if let Some(code) = state.setup_code() {
         output::stderr_line(format!("Setup code: {code}"));

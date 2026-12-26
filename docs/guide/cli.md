@@ -113,7 +113,11 @@ ironpipe serve [--config FILE] [--listen ADDR] [--public-url URL]
 ```
 
 Starts the HTTP server and background services. Values come from flags,
-then `IRONPIPE_*` variables, then `ironpipe.toml`, then defaults.
+then `IRONPIPE_*` variables, then `ironpipe.toml`, then defaults. The
+exception: `public_url`, `max_concurrent_runs`, and `run_retention_days`
+saved in Settings override all of these when the server starts. The
+startup line shows the public URL in effect, and a warning appears when a
+saved URL replaces `--public-url`.
 
 Defaults are `127.0.0.1:7878` for `listen`,
 `http://localhost:7878` for `public_url`, 20 concurrent runs, 30

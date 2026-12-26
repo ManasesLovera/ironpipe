@@ -1,8 +1,8 @@
 use axum::http::{Method, StatusCode, header::ACCEPT_ENCODING};
 use ironpipe_server::ConfigOverrides;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::support::TestApp;
+use crate::support::{TestApp, TestResponse};
 
 fn api_routes() -> Vec<(&'static str, String)> {
     let id = "00000000-0000-7000-8000-000000000000";
@@ -186,6 +186,95 @@ async fn cookie_requests_changing_data_need_a_matching_origin() {
         .send()
         .await;
     assert_eq!(ok.status, StatusCode::CREATED, "{}", ok.text);
+}
+
+fn manual_draft() -> Value {
+    json!({ "draft": {
+        "format": 1,
+        "name": "Origin check",
+        "settings": {
+            "timezone": "UTC",
+            "timeout_ms": 300_000,
+            "error_workflow": null,
+            "save_runs": "all",
+        },
+        "nodes": [{
+            "id": "start",
+            "type": "trigger.manual",
+            "type_version": 1,
+            "name": "Start",
+            "position": { "x": 0.0, "y": 0.0 },
+            "params": {},
+        }],
+        "edges": [],
+    }})
+}
+
+async fn create_workflow(app: &TestApp, cookie: &str, origin: Option<&str>) -> TestResponse {
+    let mut call = app.call(Method::POST, "/api/workflows").cookie(cookie);
+    if let Some(origin) = origin {
+        call = call.origin(origin);
+    }
+    call.json(manual_draft()).send().await
+}
+
+fn assert_origin_rejected(response: &TestResponse, origin: Option<&str>) {
+    assert_eq!(response.status, StatusCode::FORBIDDEN, "{origin:?}");
+    assert_eq!(response.error_code(), "origin_mismatch", "{origin:?}");
+}
+
+#[tokio::test]
+async fn vite_origin_is_rejected_under_the_default_public_url() {
+    let app = TestApp::new().await;
+    let cookie = app.setup().await;
+
+    let origin = Some("http://localhost:5173");
+    let rejected = create_workflow(&app, &cookie, origin).await;
+    assert_origin_rejected(&rejected, origin);
+    let message = rejected.json["error"]["message"].as_str().unwrap();
+    assert!(message.contains("http://localhost:7878"), "{message}");
+    let list = app
+        .call(Method::GET, "/api/workflows")
+        .cookie(&cookie)
+        .send()
+        .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    assert!(!list.text.contains("Origin check"), "{}", list.text);
+
+    for origin in [
+        "http://localhost:7878",
+        "http://127.0.0.1:7878",
+        "http://[::1]:7878",
+    ] {
+        let response = create_workflow(&app, &cookie, Some(origin)).await;
+        assert_eq!(response.status, StatusCode::CREATED, "{origin}");
+    }
+}
+
+#[tokio::test]
+async fn vite_origin_can_create_workflows_when_it_is_the_public_url() {
+    let app = TestApp::with_overrides(ConfigOverrides {
+        public_url: Some("http://localhost:5173".to_owned()),
+        ..ConfigOverrides::default()
+    })
+    .await;
+    let cookie = app.setup().await;
+
+    for origin in ["http://localhost:5173", "http://127.0.0.1:5173"] {
+        let response = create_workflow(&app, &cookie, Some(origin)).await;
+        assert_eq!(response.status, StatusCode::CREATED, "{origin}");
+    }
+
+    for origin in [
+        Some("http://localhost:7878"),
+        Some("http://localhost:5174"),
+        Some("https://localhost:5173"),
+        Some("http://evil.example"),
+        None,
+    ] {
+        let response = create_workflow(&app, &cookie, origin).await;
+        assert_origin_rejected(&response, origin);
+    }
 }
 
 #[tokio::test]
