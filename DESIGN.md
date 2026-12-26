@@ -285,6 +285,89 @@ These are the pages end users see when a workflow uses a form or chat trigger.
 - Forms show a clear confirmation or error after submitting and never lose typed input.
 - These pages must work fully on phones.
 
+
+## Agents screens
+
+Agents use the same Graphite system: neutral surfaces, one primary action, and color
+only for status and channel icons. Add **Agents** to the top navigation after
+Workflows, with the `bot` Lucide icon.
+
+### Agent list
+
+- `/agents` lists agents as full-width rows on cards: name, one-line description,
+  channel badges (`Web`, `API`, `WhatsApp`, `Instagram`, `Schedule`), and the last
+  updated time.
+- One primary action: **Create agent**. An empty state explains what an agent does
+  and offers the same button.
+- A row opens the agent builder. Delete lives in the builder's Settings tab, behind
+  a confirmation dialog.
+
+### Agent builder
+
+- Header: back to Agents, agent name, a quiet **Test chat** button, and save status.
+  Edits save automatically like the workflow editor and show a conflict dialog on a
+  stale revision.
+- Tabs: **Build**, **Knowledge**, **Sessions**, and **Settings**. The selected tab
+  uses the underline style from the editor.
+- **Build** holds cards in this order: Instructions, Model, Triggers, Tools,
+  Guardrails, Budget, Schedule.
+- The Model card has the primary credential and model picker (with **Load models**
+  and manual model entry), temperature and maximum output, a reorderable fallback
+  list with add and remove, memory switch and limit, and the web search switch with
+  its Exa credential and result count.
+- The Triggers card lists Web, API, WhatsApp Cloud, Instagram, and WhatsApp Web.
+  Each has an enable switch and its fields. Meta channels show a copyable webhook
+  URL. WhatsApp Web shows connection status and a **Connect** button that opens the
+  QR pairing panel.
+- The Tools card lists enabled workflow tools with name, description, workflow
+  picker, trigger picker, and a JSON Schema editor for parameters. **Add tool**
+  opens a dialog.
+- The Guardrails card shows input and output rule switches with short fields for
+  their options, plus one block message.
+- The Budget card shows the switch, daily and monthly token limits, and usage bars
+  for today and this month.
+- The Schedule card shows the switch, a cron field with the next run times, and the
+  prompt.
+- The **Test chat** panel is 360px wide on desktop and a full-height sheet on small
+  screens. It shows message bubbles, streaming text, tool-call rows with status,
+  the answering model, token usage, and a **New conversation** action. It is the
+  same chat surface as the public page.
+- **Knowledge** has an upload control accepting Markdown, text, Word, CSV, and
+  Excel files, with a list of files showing name, format, size, and delete. Upload
+  errors appear in plain words next to the control.
+- **Sessions** has a channel filter and a table of sessions: channel, user or key,
+  messages, tokens, and last activity. Selecting one opens the transcript with
+  role bubbles, collapsible tool-call details, model and token metadata, error
+  labels, and a delete action.
+- **Settings** has the public slug with a URL preview, name, description, and the
+  delete action.
+- All screens work from 390px to 1440px in both themes, with accessible switches,
+  labels, and keyboard focus.
+
+### Agent public chat and widget
+
+- Public page `/agent/{slug}`: one centered column at most 720px wide, the agent
+  title at the top, and no ironpipe navigation.
+- Assistant bubbles align left on `--hover` with a small `bot` icon tile; visitor
+  bubbles align right on `--primary` with `--primary-foreground` text and a
+  `--radius-lg` corner.
+- Replies render a safe Markdown subset (paragraphs, line breaks, emphasis, inline
+  code, fenced code blocks, and links). Everything is escaped first. While text
+  streams, a caret follows the last character; while waiting, three muted dots
+  animate unless reduced motion is on.
+- The composer is a growing textarea with a send button. Enter sends and
+  Shift+Enter adds a line. Errors appear above the composer with a **Retry**
+  action that resends the last message; typed text is never lost.
+- The page follows the system light or dark theme, uses safe-area padding on
+  phones, and announces new replies with `aria-live="polite"`.
+- Widget script `/agent/{slug}/widget.js` adds a 56px round button with a `message-circle`
+  icon at the bottom right with an accessible label, which opens a 380px by 600px
+  panel (full width on small viewports) holding `/agent/{slug}?embed=1` in an
+  iframe with the agent's allowed origins. Embed mode removes the page header and
+  background and fills the frame.
+- The password page for a protected web channel matches the existing chat password
+  page.
+
 ## Accessibility
 
 - Everything works with a keyboard, with a visible 2px focus ring.

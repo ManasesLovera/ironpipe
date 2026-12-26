@@ -11,8 +11,12 @@ A self-hosted workflow automation app in one binary with SQLite. One owner accou
 - **Triggers:** manual, webhook, schedule, form, chat, Telegram, workflow call, error
 - **Steps:** Set, If, Switch, Filter, Merge, Wait, Approval, JavaScript, HTTP Request, AI,
   Respond, Run workflow, Telegram message, Stop with error
-- **Not in v1:** multiple users, agents with tools, file or binary data, loops in the graph,
-  plugins, distributed workers, OAuth credentials
+- **Not in v1:** multiple users, file or binary data, loops in the graph, plugins,
+  distributed workers, OAuth credentials
+
+Phase 2 adds first-class agents with models and fallbacks, tools, knowledge files,
+channels (web chat, OpenAI-compatible API, WhatsApp, and Instagram), guardrails,
+budgets, memory, and schedules. Their contract is in `plan/AGENTS.md`.
 
 Repetition is handled by per-item execution and by Run workflow in per-item mode.
 
@@ -44,7 +48,8 @@ ironpipe/
     store/     SQLite implementation of the store traits
     engine/    graph execution, retries, suspend, recovery
     nodes/     built-in steps, one file each
-    ai/        LLM client and the AI step
+    ai/        LLM client, the AI step, and the agent runtime
+    knowledge/ Knowledge files converted to Markdown and chunked
     triggers/  schedule calculation and Telegram polling
     server/    HTTP API, auth, services, public pages, embedded editor
     cli/       the ironpipe binary
@@ -340,6 +345,9 @@ Condition operators, where the unary ones ignore `right`:
 | `header` | `name`, `value` |
 | `ai` | `base_url`, `api_key` (optional) |
 | `telegram` | `token` |
+| `exa` | `api_key` |
+| `whatsapp_cloud` | `phone_number_id`, `access_token`, `verify_token`, `app_secret` |
+| `instagram` | `ig_user_id`, `access_token`, `verify_token`, `app_secret` |
 
 A `Credential` field accepts one type. A step that supports several has a select for the type and
 one credential field per type, shown with `show_when`.
@@ -411,8 +419,8 @@ that change data with a cookie must have a matching `Origin`.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /healthz` | Liveness and version |
-| `GET /api/setup`, `POST /api/setup` | First-run state; create owner and timezone |
-| `POST /api/login`, `POST /api/logout`, `GET /api/me` | Session |
+| `GET /api/setup`, `POST /api/setup` | First-run state; create owner (full name, email, password) and timezone |
+| `POST /api/login`, `POST /api/logout`, `GET, PUT /api/me` | Session and owner profile |
 | `POST /api/password`, `GET /api/sessions`, `DELETE /api/sessions/{id}` | Password and active sessions |
 | `GET, POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens; value shown once |
 | `GET /api/node-types` | Descriptors |
@@ -508,4 +516,6 @@ defaults.
 | `http.block_private_networks` | `false` |
 
 The Telegram API base URL can be overridden for tests with `IRONPIPE_TELEGRAM_API_BASE` or the
-internal `telegram.api_base` setting.
+internal `telegram.api_base` setting. The agent services add `exa.api_base`
+(`IRONPIPE_EXA_API_BASE`) and `meta.api_base` (`IRONPIPE_META_API_BASE`), and the agent
+routes are described in `plan/AGENTS.md`.

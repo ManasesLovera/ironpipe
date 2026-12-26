@@ -21,6 +21,15 @@ without waiting for the rest of the earlier wave.
 | 9 | 31, 32, 33 | 3 |
 | 10 | 35 | 1 |
 | 11 | 36 | 1 |
+| 12 | 38, 39 | 2 |
+| 13 | 40, 41 | 2 |
+| 14 | 42 | 1 |
+| 15 | 43, 45, 46 | 3 |
+| 16 | 44 | 1 |
+| 17 | 47 | 1 |
+| 18 | 48 | 1 |
+| 19 | 49 | 1 |
+| 20 | 50 | 1 |
 
 ## Tasks
 
@@ -63,6 +72,19 @@ without waiting for the rest of the earlier wave.
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `feat/35-packaging-and-release-files` | done |
 | [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
+| [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | todo |
+| [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | todo |
+| [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | todo |
+| [41](tasks/41-agent-knowledge.md) | Agent knowledge conversion and chunking | 13 | 39 | `feat/41-agent-knowledge` | todo |
+| [42](tasks/42-agent-api.md) | Agent API and OpenAI-compatible endpoint | 14 | 40, 41 | `feat/42-agent-api` | todo |
+| [43](tasks/43-agent-meta-channels.md) | Agent channels for WhatsApp Cloud and Instagram | 15 | 42 | `feat/43-agent-meta-channels` | todo |
+| [44](tasks/44-agent-whatsapp-web.md) | WhatsApp Web channel with QR pairing | 16 | 43 | `feat/44-agent-whatsapp-web` | todo |
+| [45](tasks/45-agent-schedules.md) | Agent schedules | 15 | 42 | `feat/45-agent-schedules` | todo |
+| [46](tasks/46-agent-public-chat.md) | Agent public chat page and widget | 15 | 42 | `feat/46-agent-public-chat` | todo |
+| [47](tasks/47-agents-ui.md) | Agents section in the editor | 17 | 42, 43, 44 | `feat/47-agents-ui` | todo |
+| [48](tasks/48-agents-e2e-docs.md) | Agent end-to-end tests and documentation | 18 | 43, 44, 45, 46, 47 | `feat/48-agents-e2e-docs` | todo |
+| [49](tasks/49-acceptance-round-2.md) | Final acceptance round 2 | 19 | 48 | `docs/49-acceptance` | todo |
+| [50](tasks/50-security-readme.md) | Security audit and final README | 20 | 49 | `docs/50-security-readme` | todo |
 
 ## Decisions
 
@@ -71,6 +93,12 @@ without waiting for the rest of the earlier wave.
 - The harness names the branches, so they can differ from the ones planned here.
 - License: MIT OR Apache-2.0.
 - Dates and times stay on `chrono`, because `croner` builds on it.
+- Phase 2 agents are separate from workflows; workflow tools run published workflow versions.
+- Model choices use existing OpenAI-compatible `ai` credentials with ordered fallbacks; provider
+  presets are base URLs, not new adapter code.
+- Agent budgets count tokens (UTC day/month) because provider prices vary and change.
+- WhatsApp and Instagram use Meta's official APIs first; WhatsApp Web uses an unofficial Rust
+  client with a clear account-suspension warning.
 
 ## Contract changes
 
@@ -78,6 +106,15 @@ without waiting for the rest of the earlier wave.
   credential types, and clarified `$items` and `$steps`. Rust signatures did not change.
 - 2026-12-25: added `logs` to `ScriptError`, so `console.log` lines written before a script fails
   reach the step log.
+- 2026-12-25: phase 2 adds first-class agents; the full contract (shapes, storage, runtime, API,
+  channels, security, and UI) is in `plan/AGENTS.md`. `ARCHITECTURE.md` points to it, adds the
+  `exa`, `whatsapp_cloud`, and `instagram` credential types, the `crates/knowledge` crate, the
+  `PUT /api/me` route, and the Exa/Meta base-URL overrides.
+- 2026-12-25: the owner profile gains `full_name` and `email`; existing rows migrate to empty
+  strings and setup requires both. Dependency additions approved for phase 2: `regex` (guardrails),
+  `zip` and `quick-xml` (Office knowledge files), `whatsapp-rust` or an equivalent maintained
+  Rust WhatsApp Web crate (channel 44, subject to the no-duplicate-SQLite check), and one QR
+  rendering package in the web app if needed.
 
 ## Open problems
 
