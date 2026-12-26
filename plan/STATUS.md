@@ -72,8 +72,8 @@ without waiting for the rest of the earlier wave.
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `feat/35-packaging-and-release-files` | done |
 | [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
-| [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | todo |
-| [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | todo |
+| [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | doing |
+| [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | doing |
 | [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | todo |
 | [41](tasks/41-agent-knowledge.md) | Agent knowledge conversion and chunking | 13 | 39 | `feat/41-agent-knowledge` | todo |
 | [42](tasks/42-agent-api.md) | Agent API and OpenAI-compatible endpoint | 14 | 40, 41 | `feat/42-agent-api` | todo |
