@@ -1,0 +1,40 @@
+{
+  "binary": "/home/mlovera/dev/worktrees/ironpipe/feat/32-performance-and-resource-limits/target/release/ironpipe",
+  "cold": {
+    "trials": 5,
+    "stats": {
+      "count": 5,
+      "min": 165.903,
+      "median": 176.487,
+      "mean": 215.339,
+      "p95": 362.401,
+      "max": 362.401,
+      "values_ms": [
+        165.903,
+        173.324,
+        176.487,
+        198.582,
+        362.401
+      ]
+    }
+  },
+  "warm": {
+    "trials": 5,
+    "stats": {
+      "count": 5,
+      "min": 21.148,
+      "median": 22.662,
+      "mean": 22.644,
+      "p95": 23.942,
+      "max": 23.942,
+      "values_ms": [
+        21.148,
+        21.612,
+        22.662,
+        23.858,
+        23.942
+      ]
+    },
+    "note": "restart with existing database"
+  }
+}

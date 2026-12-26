@@ -1,0 +1,6 @@
+first server startup 159.6 ms; raw cold starts [374.8, 155.3, 183.2]
+PASS startup cold median: 183.2 ms (limit 1500.0 ms)
+PASS idle RSS: 21.7 MiB (limit 120.0 MiB)
+PASS webhook+script median: 111.0 ms (limit 500.0 ms)
+PASS 1000-item run wall: 405.5 ms (limit 10000.0 ms)
+PASS binary size: 39.1 MiB (limit 60.0 MiB)

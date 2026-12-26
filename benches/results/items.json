@@ -1,0 +1,31 @@
+{
+  "workflow": "trigger.manual -> action.script (filter+map over all items), last_step",
+  "sizes": [
+    1000,
+    10000
+  ],
+  "results": [
+    {
+      "items": 1000,
+      "submit_ms": 28.081,
+      "client_wall_ms": 187.277,
+      "server_created_to_end_ms": 146,
+      "server_run_ms": 126,
+      "step_duration_ms": 29,
+      "output_count": 500,
+      "note": "client_wall_ms is from POST to the run_finished event; detail fetch after it is excluded",
+      "detail_fetch_ms": 19.071
+    },
+    {
+      "items": 10000,
+      "submit_ms": 102.873,
+      "client_wall_ms": 1134.893,
+      "server_created_to_end_ms": 940,
+      "server_run_ms": 888,
+      "step_duration_ms": 144,
+      "output_count": 5000,
+      "note": "client_wall_ms is from POST to the run_finished event; detail fetch after it is excluded",
+      "detail_fetch_ms": 93.461
+    }
+  ]
+}
