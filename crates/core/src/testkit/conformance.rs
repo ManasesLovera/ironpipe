@@ -10,6 +10,10 @@
 //! Each check gets a new, empty store from `make`. A failed check panics. Every check is
 //! also public, so it can run as its own test.
 
+mod agents;
+
+pub use agents::agents;
+
 use std::{collections::BTreeMap, future::Future, sync::Arc};
 
 use chrono::{DateTime, Utc};
@@ -157,6 +161,7 @@ where
     schedules(make().await).await;
     auth(make().await).await;
     concurrency(make().await).await;
+    agents::agents(&make).await;
 }
 
 /// Draft create, read, revision check, search, sort, paging, and archive.

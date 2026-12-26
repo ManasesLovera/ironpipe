@@ -5,17 +5,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use ironpipe_core::{
-    CredentialId, ResumeData, RunError, RunId, RunStatus, SessionId, TokenId, VersionId, Workflow,
-    WorkflowId,
+    Agent, AgentChannel, AgentChannelId, AgentChunk, AgentId, AgentKnowledgeFile, AgentMessage,
+    AgentMessageId, AgentSession, AgentSessionId, AgentTool, AgentToolId, AgentUpdate, AgentUsage,
+    CredentialId, KnowledgeFileId, KnowledgeFileMeta, ResumeData, RunError, RunId, RunStatus,
+    SessionId, TokenId, UsageBucket, VersionId, Workflow, WorkflowId,
     store::{
-        ActiveTrigger, ApiToken, AuthStore, ChatMessage, ChatStore, ClaimKey, ClaimOutcome,
+        ActiveTrigger, AgentKnowledgeStore, AgentSessionStore, AgentStore, AgentUsageStore,
+        ApiToken, AuthStore, ChatMessage, ChatStore, ChunkHit, ClaimKey, ClaimOutcome,
         CredentialMeta, CredentialStore, EncryptedBlob, NewRun, Owner, Publish, RunFilter, RunPage,
-        RunRecord, RunState, RunStore, ScheduleStore, Session, SettingsStore, StepRecord,
-        StoreError, StoredCredential, Suspension, SuspensionStore, TokenHash, TriggerFilter,
-        VariableStore, WorkflowFilter, WorkflowPage, WorkflowRecord, WorkflowStore,
-        WorkflowVersion,
+        RunRecord, RunState, RunStore, ScheduleStore, Session, SessionFilter, SessionPage,
+        SettingsStore, StepRecord, StoreError, StoredCredential, Suspension, SuspensionStore,
+        TokenHash, TriggerFilter, VariableStore, WorkflowFilter, WorkflowPage, WorkflowRecord,
+        WorkflowStore, WorkflowVersion,
     },
     testkit::MemoryStore,
 };
@@ -357,5 +360,205 @@ impl SettingsStore for FlakyStore {
     }
     async fn set_settings(&self, values: BTreeMap<String, Value>) -> Result<(), StoreError> {
         self.inner.set_settings(values).await
+    }
+}
+
+#[async_trait]
+impl AgentStore for FlakyStore {
+    async fn create_agent(&self, agent: Agent) -> Result<Agent, StoreError> {
+        self.inner.create_agent(agent).await
+    }
+    async fn get_agent(&self, id: AgentId) -> Result<Option<Agent>, StoreError> {
+        self.inner.get_agent(id).await
+    }
+    async fn find_agent_by_slug(&self, slug: &str) -> Result<Option<Agent>, StoreError> {
+        self.inner.find_agent_by_slug(slug).await
+    }
+    async fn list_agents(&self) -> Result<Vec<Agent>, StoreError> {
+        self.inner.list_agents().await
+    }
+    async fn update_agent(
+        &self,
+        id: AgentId,
+        update: AgentUpdate,
+        now: DateTime<Utc>,
+    ) -> Result<Agent, StoreError> {
+        self.inner.update_agent(id, update, now).await
+    }
+    async fn delete_agent(&self, id: AgentId) -> Result<(), StoreError> {
+        self.inner.delete_agent(id).await
+    }
+    async fn get_agent_channel(
+        &self,
+        id: AgentChannelId,
+    ) -> Result<Option<(AgentId, AgentChannel)>, StoreError> {
+        self.inner.get_agent_channel(id).await
+    }
+    async fn put_agent_channel(
+        &self,
+        agent_id: AgentId,
+        channel: AgentChannel,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.put_agent_channel(agent_id, channel, now).await
+    }
+    async fn delete_agent_channel(
+        &self,
+        agent_id: AgentId,
+        id: AgentChannelId,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.delete_agent_channel(agent_id, id, now).await
+    }
+    async fn put_agent_tool(
+        &self,
+        agent_id: AgentId,
+        tool: AgentTool,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.put_agent_tool(agent_id, tool, now).await
+    }
+    async fn delete_agent_tool(
+        &self,
+        agent_id: AgentId,
+        id: AgentToolId,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.delete_agent_tool(agent_id, id, now).await
+    }
+    async fn record_channel_event(
+        &self,
+        channel_id: AgentChannelId,
+        external_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool, StoreError> {
+        self.inner
+            .record_channel_event(channel_id, external_id, now)
+            .await
+    }
+    async fn prune_channel_events(&self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+        self.inner.prune_channel_events(before).await
+    }
+    async fn schedule_last_fired(
+        &self,
+        agent_id: AgentId,
+    ) -> Result<Option<DateTime<Utc>>, StoreError> {
+        self.inner.schedule_last_fired(agent_id).await
+    }
+    async fn set_schedule_last_fired(
+        &self,
+        agent_id: AgentId,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_schedule_last_fired(agent_id, at).await
+    }
+}
+
+#[async_trait]
+impl AgentKnowledgeStore for FlakyStore {
+    async fn add_knowledge_file(
+        &self,
+        file: AgentKnowledgeFile,
+        chunks: Vec<AgentChunk>,
+    ) -> Result<(), StoreError> {
+        self.inner.add_knowledge_file(file, chunks).await
+    }
+    async fn get_knowledge_file(
+        &self,
+        agent_id: AgentId,
+        id: KnowledgeFileId,
+    ) -> Result<Option<AgentKnowledgeFile>, StoreError> {
+        self.inner.get_knowledge_file(agent_id, id).await
+    }
+    async fn list_knowledge_files(
+        &self,
+        agent_id: AgentId,
+    ) -> Result<Vec<KnowledgeFileMeta>, StoreError> {
+        self.inner.list_knowledge_files(agent_id).await
+    }
+    async fn delete_knowledge_file(
+        &self,
+        agent_id: AgentId,
+        id: KnowledgeFileId,
+    ) -> Result<(), StoreError> {
+        self.inner.delete_knowledge_file(agent_id, id).await
+    }
+    async fn search_chunks(
+        &self,
+        agent_id: AgentId,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<ChunkHit>, StoreError> {
+        self.inner.search_chunks(agent_id, query, limit).await
+    }
+}
+
+#[async_trait]
+impl AgentSessionStore for FlakyStore {
+    async fn find_or_create_agent_session(
+        &self,
+        session: AgentSession,
+    ) -> Result<AgentSession, StoreError> {
+        self.inner.find_or_create_agent_session(session).await
+    }
+    async fn get_agent_session(
+        &self,
+        agent_id: AgentId,
+        id: AgentSessionId,
+    ) -> Result<Option<AgentSession>, StoreError> {
+        self.inner.get_agent_session(agent_id, id).await
+    }
+    async fn list_agent_sessions(
+        &self,
+        agent_id: AgentId,
+        filter: &SessionFilter,
+    ) -> Result<SessionPage, StoreError> {
+        self.inner.list_agent_sessions(agent_id, filter).await
+    }
+    async fn list_agent_messages(
+        &self,
+        agent_id: AgentId,
+        session_id: AgentSessionId,
+        last: Option<u32>,
+    ) -> Result<Vec<AgentMessage>, StoreError> {
+        self.inner
+            .list_agent_messages(agent_id, session_id, last)
+            .await
+    }
+    async fn delete_agent_session(
+        &self,
+        agent_id: AgentId,
+        id: AgentSessionId,
+    ) -> Result<(), StoreError> {
+        self.inner.delete_agent_session(agent_id, id).await
+    }
+    async fn append_agent_message(&self, message: AgentMessage) -> Result<(), StoreError> {
+        self.inner.append_agent_message(message).await
+    }
+    async fn set_agent_message_error(
+        &self,
+        id: AgentMessageId,
+        error: &str,
+    ) -> Result<(), StoreError> {
+        self.inner.set_agent_message_error(id, error).await
+    }
+}
+
+#[async_trait]
+impl AgentUsageStore for FlakyStore {
+    async fn add_usage(
+        &self,
+        agent_id: AgentId,
+        day: NaiveDate,
+        usage: UsageBucket,
+    ) -> Result<(), StoreError> {
+        self.inner.add_usage(agent_id, day, usage).await
+    }
+    async fn agent_usage(
+        &self,
+        agent_id: AgentId,
+        today: NaiveDate,
+    ) -> Result<AgentUsage, StoreError> {
+        self.inner.agent_usage(agent_id, today).await
     }
 }
