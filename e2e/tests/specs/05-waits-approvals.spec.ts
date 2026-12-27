@@ -38,7 +38,7 @@ test.describe("Wait step", () => {
   test("duration and until waits suspend the run and continue on main", async ({ server }) => {
     const durationDraft = linearWorkflow("Wait duration", [
       manualStep(),
-      waitStep("wait", "Short pause", { mode: "duration", duration_ms: 350 }),
+      waitStep("wait", "Short pause", { mode: "duration", duration_ms: 2_000 }),
       setStep("after", "After", [{ path: "done", value: "yes" }]),
     ]);
     const startedAt = Date.now();
@@ -46,7 +46,7 @@ test.describe("Wait step", () => {
     const run = await server.api.waitForTerminalRun(runId);
     const elapsed = Date.now() - startedAt;
     expect(run.status).toBe("success");
-    expect(elapsed).toBeGreaterThanOrEqual(250);
+    expect(elapsed).toBeGreaterThanOrEqual(2_000);
     const waitStepRecord = stepOf(run, "wait");
     expect(waitStepRecord.status).toBe("success");
     expect(waitStepRecord.item_counts.main).toBe(1);
@@ -54,19 +54,22 @@ test.describe("Wait step", () => {
     expect(after.done).toBe("yes");
     expect(after.base).toBe("value");
 
+    // Far enough ahead that a slow machine still reaches the step before this time.
+    const untilTime = new Date(Date.now() + 5_000).toISOString();
     const untilDraft = linearWorkflow("Wait until", [
       manualStep(),
       waitStep("wait", "Until soon", {
         mode: "until",
-        until: new Date(Date.now() + 500).toISOString(),
+        until: untilTime,
       }),
       setStep("after", "After", [{ path: "done", value: "yes" }]),
     ]);
-    const untilStart = Date.now();
     const until = await startAndWait(server.api, untilDraft, "wait");
     const untilRun = await server.api.waitForTerminalRun(until.runId);
     expect(untilRun.status).toBe("success");
-    expect(Date.now() - untilStart).toBeGreaterThanOrEqual(300);
+    expect(Date.parse(stepOf(untilRun, "wait").ended_at)).toBeGreaterThanOrEqual(
+      Date.parse(untilTime),
+    );
     expect((await outputItem(server.api, until.runId, "after")).done).toBe("yes");
   });
 

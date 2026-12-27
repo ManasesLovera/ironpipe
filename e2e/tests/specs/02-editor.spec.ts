@@ -1,6 +1,6 @@
 import { expect, test, stepOf } from "../support/fixtures";
 import { poll } from "../support/server";
-import { linearWorkflow, manualStep } from "../support/workflows";
+import { linearWorkflow, manualStep, stopStep } from "../support/workflows";
 
 async function waitDraft(
   server: any,
@@ -448,6 +448,36 @@ test.describe("workflow editor", () => {
     const validation = await server.api.validateWorkflow(detail.draft);
     expect(validation.errors).toEqual([]);
   });
+
+  test("a test run without input reaches every step and shows in the workflow list", async ({
+    page,
+    server,
+    signIn,
+  }) => {
+    const created = await server.api.createWorkflow(
+      linearWorkflow("Stops on purpose", [manualStep(), stopStep("stop", "Give up")]),
+    );
+    await signIn(page);
+    await page.goto(server.baseUrl);
+    const row = page.getByRole("row", { name: /Stops on purpose/ });
+    await expect(row).toContainText("No runs yet");
+
+    await row.getByRole("link", { name: "Stops on purpose" }).click();
+    await expect(page).toHaveURL(new RegExp(`/workflows/${created.id}$`));
+    await page.getByRole("button", { name: "Test run" }).click();
+    const runDialog = page.getByRole("dialog", { name: "Test run" });
+    await runDialog.getByRole("button", { name: "Run workflow" }).click();
+    await expect(runDialog).toBeHidden();
+    await expect(page.getByRole("group", { name: /^Give up, Stop with error step, Failed/ })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Return inside the app, so a cached list would still say "No runs yet".
+    await page.getByRole("link", { name: "Back to workflows" }).click();
+    await expect(row).toContainText("Failed");
+    await expect(row).not.toContainText("No runs yet");
+  });
+
   test("version history does not flag unpublished changes right after publishing", async ({
     page,
     server,
@@ -459,8 +489,11 @@ test.describe("workflow editor", () => {
     const createDialog = page.getByRole("dialog", { name: "New workflow" });
     await createDialog.getByLabel("Workflow name").fill("Freshly published");
     await createDialog.getByRole("button", { name: "Create workflow" }).click();
-    await expect(page.getByLabel("Workflow name")).toHaveValue("Freshly published");
+    // The dialog has a "Workflow name" field too, so only the URL shows the editor is open.
+    await expect(page).toHaveURL(/\/workflows\/[0-9a-f-]+$/i);
     const workflowId = page.url().split("/").pop()!;
+    await expect(createDialog).toBeHidden();
+    await expect(page.getByLabel("Workflow name")).toHaveValue("Freshly published");
     await page.getByRole("group", { name: /^Manual start,/ }).click();
     await page.getByRole("button", { name: "Add step", exact: true }).click();
     const picker = page.getByRole("dialog", { name: "Search steps" });
