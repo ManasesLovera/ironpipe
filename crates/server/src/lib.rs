@@ -1,5 +1,6 @@
 //! HTTP API, auth, services, public pages, and the embedded editor.
 
+mod agents;
 mod auth;
 mod config;
 mod credential_types;
@@ -26,6 +27,7 @@ use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
 };
 
+pub use agents::{AgentChange, AgentChangeKind};
 pub use auth::{ResetPasswordError, reset_password};
 pub use config::{Config, ConfigError, ConfigOverrides};
 pub use secrets::{SecretService, SecretsError};

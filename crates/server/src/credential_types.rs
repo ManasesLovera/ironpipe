@@ -101,6 +101,76 @@ const TELEGRAM_FIELDS: &[CredentialField] = &[CredentialField {
     help: None,
 }];
 
+const EXA_FIELDS: &[CredentialField] = &[CredentialField {
+    key: "api_key",
+    label: "API key",
+    secret: true,
+    required: true,
+    help: Some("From your Exa account. Used for web search."),
+}];
+
+const WHATSAPP_CLOUD_FIELDS: &[CredentialField] = &[
+    CredentialField {
+        key: "phone_number_id",
+        label: "Phone number ID",
+        secret: false,
+        required: true,
+        help: Some("From the WhatsApp API setup page of the Meta app."),
+    },
+    CredentialField {
+        key: "access_token",
+        label: "Access token",
+        secret: true,
+        required: true,
+        help: Some("Used to send replies through the Graph API."),
+    },
+    CredentialField {
+        key: "verify_token",
+        label: "Verify token",
+        secret: true,
+        required: true,
+        help: Some("Any text you choose. Enter the same text in the Meta webhook settings."),
+    },
+    CredentialField {
+        key: "app_secret",
+        label: "App secret",
+        secret: true,
+        required: true,
+        help: Some("From the Meta app settings. Used to check webhook signatures."),
+    },
+];
+
+const INSTAGRAM_FIELDS: &[CredentialField] = &[
+    CredentialField {
+        key: "ig_user_id",
+        label: "Instagram user ID",
+        secret: false,
+        required: true,
+        help: Some("The ID of the professional Instagram account."),
+    },
+    CredentialField {
+        key: "access_token",
+        label: "Access token",
+        secret: true,
+        required: true,
+        help: Some("Used to send replies through the Graph API."),
+    },
+    CredentialField {
+        key: "verify_token",
+        label: "Verify token",
+        secret: true,
+        required: true,
+        help: Some("Any text you choose. Enter the same text in the Meta webhook settings."),
+    },
+    CredentialField {
+        key: "app_secret",
+        label: "App secret",
+        secret: true,
+        required: true,
+        help: Some("From the Meta app settings. Used to check webhook signatures."),
+    },
+];
+
 /// Every credential type, in the order forms and pickers show them.
 pub(crate) const CREDENTIAL_TYPES: &[CredentialType] = &[
     CredentialType {
@@ -132,6 +202,24 @@ pub(crate) const CREDENTIAL_TYPES: &[CredentialType] = &[
         name: "Telegram bot",
         fields: TELEGRAM_FIELDS,
         testable: true,
+    },
+    CredentialType {
+        credential_type: "exa",
+        name: "Exa web search",
+        fields: EXA_FIELDS,
+        testable: false,
+    },
+    CredentialType {
+        credential_type: "whatsapp_cloud",
+        name: "WhatsApp Cloud API",
+        fields: WHATSAPP_CLOUD_FIELDS,
+        testable: false,
+    },
+    CredentialType {
+        credential_type: "instagram",
+        name: "Instagram Messaging",
+        fields: INSTAGRAM_FIELDS,
+        testable: false,
     },
 ];
 

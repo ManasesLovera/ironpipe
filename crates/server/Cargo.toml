@@ -26,6 +26,7 @@ hmac.workspace = true
 ironpipe-ai.workspace = true
 ironpipe-core.workspace = true
 ironpipe-engine.workspace = true
+ironpipe-knowledge.workspace = true
 ironpipe-nodes.workspace = true
 ironpipe-script.workspace = true
 ironpipe-store.workspace = true

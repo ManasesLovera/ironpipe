@@ -1,5 +1,6 @@
 //! One module per API area, all mounted here.
 
+mod agents;
 mod assets;
 mod auth;
 mod chat;
@@ -9,6 +10,7 @@ mod events;
 mod forms;
 mod hooks;
 mod node_types;
+mod openai;
 mod resume;
 mod runs;
 mod schedules;
@@ -22,6 +24,7 @@ use crate::state::AppState;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .merge(agents::router())
         .merge(assets::router())
         .merge(auth::router())
         .merge(chat::router())
@@ -31,6 +34,7 @@ pub(crate) fn router() -> Router<AppState> {
         .merge(forms::router())
         .merge(hooks::router())
         .merge(node_types::router())
+        .merge(openai::router())
         .merge(resume::router())
         .merge(runs::router())
         .merge(schedules::router())
