@@ -74,8 +74,8 @@ without waiting for the rest of the earlier wave.
 | [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | doing |
 | [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | done |
 | [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | done |
-| [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | todo |
-| [41](tasks/41-agent-knowledge.md) | Agent knowledge conversion and chunking | 13 | 39 | `feat/41-agent-knowledge` | todo |
+| [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | doing |
+| [41](tasks/41-agent-knowledge.md) | Agent knowledge conversion and chunking | 13 | 39 | `feat/41-agent-knowledge` | doing |
 | [42](tasks/42-agent-api.md) | Agent API and OpenAI-compatible endpoint | 14 | 40, 41 | `feat/42-agent-api` | todo |
 | [43](tasks/43-agent-meta-channels.md) | Agent channels for WhatsApp Cloud and Instagram | 15 | 42 | `feat/43-agent-meta-channels` | todo |
 | [44](tasks/44-agent-whatsapp-web.md) | WhatsApp Web channel with QR pairing | 16 | 43 | `feat/44-agent-whatsapp-web` | todo |
