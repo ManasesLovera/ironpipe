@@ -121,6 +121,9 @@ async fn credential_types_list_every_type_with_form_fields() {
             ("header", "Header", false),
             ("ai", "AI provider", true),
             ("telegram", "Telegram bot", true),
+            ("exa", "Exa web search", false),
+            ("whatsapp_cloud", "WhatsApp Cloud API", false),
+            ("instagram", "Instagram Messaging", false),
         ]
     );
     for ty in types {

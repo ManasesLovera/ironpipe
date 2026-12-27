@@ -1871,6 +1871,7 @@ dependencies = [
  "ironpipe-ai",
  "ironpipe-core",
  "ironpipe-engine",
+ "ironpipe-knowledge",
  "ironpipe-nodes",
  "ironpipe-script",
  "ironpipe-store",

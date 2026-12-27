@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use ironpipe_core::store::{SettingKey, SettingsStoreExt, Store, StoreError};
 use ironpipe_core::{
-    Clock, CredentialResolver, EngineError, NodeRegistry, ScriptEngine, SystemClock,
+    AgentWorkflowRunner, Clock, CredentialResolver, EngineError, NodeRegistry, ScriptEngine,
+    SystemClock,
 };
 use ironpipe_engine::{Engine, EngineConfig, EngineDeps};
 use ironpipe_script::QuickJsEngine;
@@ -13,6 +14,7 @@ use ironpipe_store::SqliteStore;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+use crate::agents::{AgentChange, AgentService, EngineWorkflowRunner};
 use crate::auth::RateLimiter;
 use crate::config::{Config, ConfigError, TIMEZONE_SETTING, parse_public_url};
 use crate::secrets::{self, SecretService, SecretsError};
@@ -86,6 +88,7 @@ pub struct AppState {
     limiter: Arc<RateLimiter>,
     setup: Arc<SetupInfo>,
     shutdown: CancellationToken,
+    agents: AgentService,
 }
 
 impl std::fmt::Debug for AppState {
@@ -217,6 +220,17 @@ impl AppState {
             }
         };
 
+        let agents = AgentService::new(
+            Arc::clone(&store),
+            Arc::clone(&secrets) as _,
+            http.clone(),
+            Arc::new(EngineWorkflowRunner::new(
+                Arc::clone(&store),
+                Arc::clone(&engine),
+            )),
+            Arc::clone(&clock),
+        );
+
         Ok(Self {
             config: Arc::new(config),
             store,
@@ -229,7 +243,34 @@ impl AppState {
             limiter: Arc::new(RateLimiter::new()),
             setup: Arc::new(setup),
             shutdown: CancellationToken::new(),
+            agents,
         })
+    }
+
+    /// Replaces the runner that agent workflow tools use.
+    ///
+    /// Exposed for tests that do not exercise the engine.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_agent_workflow_runner(mut self, runner: Arc<dyn AgentWorkflowRunner>) -> Self {
+        self.agents = self.agents.with_runner(
+            Arc::clone(&self.store),
+            Arc::clone(&self.secrets) as _,
+            self.http.clone(),
+            runner,
+            Arc::clone(&self.clock),
+        );
+        self
+    }
+
+    /// Subscribes to agent changes, so services can reload.
+    #[must_use]
+    pub fn subscribe_agent_changes(&self) -> tokio::sync::broadcast::Receiver<AgentChange> {
+        self.agents.subscribe()
+    }
+
+    pub(crate) fn agents(&self) -> &AgentService {
+        &self.agents
     }
 
     /// A token cancelled when the server starts shutting down, so long-lived
