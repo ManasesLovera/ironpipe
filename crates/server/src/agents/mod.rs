@@ -1,6 +1,7 @@
 //! The agent services: the runtime, change notices, and what the agent routes share.
 
 mod knowledge;
+pub(crate) mod meta;
 mod runner;
 mod turn;
 mod validate;
@@ -48,6 +49,7 @@ pub(crate) struct AgentService {
     changes: broadcast::Sender<AgentChange>,
     /// Makes the knowledge limit check and the insert one step.
     uploads: Arc<Mutex<()>>,
+    meta: meta::Queues,
 }
 
 impl AgentService {
@@ -62,6 +64,7 @@ impl AgentService {
             runtime: AgentRuntime::new(store, credentials, http, workflows, clock),
             changes: broadcast::channel(CHANGE_CAPACITY).0,
             uploads: Arc::default(),
+            meta: meta::Queues::default(),
         }
     }
 
@@ -82,6 +85,10 @@ impl AgentService {
 
     pub(crate) fn runtime(&self) -> &AgentRuntime {
         &self.runtime
+    }
+
+    fn meta(&self) -> &meta::Queues {
+        &self.meta
     }
 
     pub(crate) fn uploads(&self) -> &Mutex<()> {
