@@ -3,6 +3,7 @@
 //! The layout, escaping, branding, rate limiting, and trigger lookup here are shared
 //! by the form, chat, and resume pages.
 
+pub(crate) mod agent_chat;
 pub(crate) mod chat;
 pub(crate) mod form;
 pub(crate) mod html;
