@@ -3,6 +3,8 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
+mod agent;
+
 use async_trait::async_trait;
 use chrono::{DateTime, SubsecRound, Utc};
 use serde_json::Value;
@@ -36,6 +38,7 @@ struct Data {
     sessions: BTreeMap<SessionId, Session>,
     tokens: BTreeMap<TokenId, ApiToken>,
     settings: BTreeMap<String, Value>,
+    agent: agent::AgentData,
 }
 
 fn ms(time: DateTime<Utc>) -> DateTime<Utc> {

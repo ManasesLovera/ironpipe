@@ -1,5 +1,6 @@
 //! SQLite implementation of the store traits.
 
+mod agent;
 mod auth;
 mod config;
 mod run;
@@ -596,6 +597,10 @@ mod tests {
 
     use super::*;
 
+    fn latest_version() -> i64 {
+        MIGRATOR.iter().map(|m| m.version).max().unwrap()
+    }
+
     async fn create_old_database_with_notes(path: &Path) {
         let opts = SqliteConnectOptions::new()
             .filename(path)
@@ -671,7 +676,8 @@ mod tests {
         // A consistent backup of the pre-migration data exists beside the database.
         let files = pre_migration_files(&backups);
         assert_eq!(files.len(), 1, "{files:?}");
-        assert!(files[0].starts_with("pre-migration-v0-to-v2-"), "{files:?}");
+        let expected = format!("pre-migration-v0-to-v{}-", latest_version());
+        assert!(files[0].starts_with(&expected), "{files:?}");
         assert!(files[0].ends_with(".db"));
         let backup = backups.join(&files[0]);
         assert_eq!(read_note(&backup).await, "keep me across the migration");
@@ -728,8 +734,8 @@ mod tests {
         let health = inspect_database(&dest).await.unwrap();
         assert!(health.integrity_ok());
         assert!(health.has_schema);
-        assert_eq!(health.applied_migration, Some(2));
-        assert_eq!(health.latest_migration, 2);
+        assert_eq!(health.applied_migration, Some(latest_version()));
+        assert_eq!(health.latest_migration, latest_version());
         assert!(!health.from_newer_version());
         assert_eq!(health.pending_migrations(), 0);
 

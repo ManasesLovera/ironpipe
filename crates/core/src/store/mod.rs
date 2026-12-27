@@ -12,12 +12,17 @@
 //!
 //! The `testkit` feature has an in-memory implementation and a conformance suite.
 
+mod agent;
 mod auth;
 mod config;
 mod run;
 mod suspension;
 mod workflow;
 
+pub use agent::{
+    AgentKnowledgeStore, AgentSessionStore, AgentStore, AgentUsageStore, ChunkHit, MAX_TOKENS,
+    SessionFilter, SessionPage, check_agent_parts, search_tokens,
+};
 pub use auth::{ApiToken, AuthStore, Owner, Session, TokenHash};
 pub use config::{
     ChatMessage, ChatRole, ChatStore, CredentialMeta, CredentialStore, EncryptedBlob,
@@ -101,5 +106,9 @@ store_supertrait!(
     ChatStore,
     ScheduleStore,
     AuthStore,
-    SettingsStore
+    SettingsStore,
+    AgentStore,
+    AgentKnowledgeStore,
+    AgentSessionStore,
+    AgentUsageStore
 );

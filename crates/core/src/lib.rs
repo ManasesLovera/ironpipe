@@ -3,11 +3,15 @@
 //! Every other ironpipe crate builds against this one. The contracts are described in
 //! `plan/ARCHITECTURE.md`; the `testkit` feature adds in-memory fakes of them.
 
+// Before the other modules: `agent` uses its `ids!` macro.
+#[macro_use]
+mod ids;
+
+mod agent;
 mod clock;
 mod credential;
 mod descriptor;
 mod error;
-mod ids;
 mod item;
 pub mod limits;
 mod node;
@@ -21,6 +25,16 @@ mod workflow;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 
+pub use agent::{
+    Agent, AgentBudget, AgentChannel, AgentChannelId, AgentChannelKind, AgentChunk, AgentChunkId,
+    AgentGuardrails, AgentId, AgentKnowledgeFile, AgentMemory, AgentMessage, AgentMessageId,
+    AgentModel, AgentRole, AgentSchedule, AgentSession, AgentSessionId, AgentTool, AgentToolCall,
+    AgentToolId, AgentToolKind, AgentUpdate, AgentUsage, AgentWebSearch, AgentWorkflowError,
+    AgentWorkflowRequest, AgentWorkflowRunner, GuardrailAction, GuardrailSet, JailbreakRule,
+    KeywordRule, KnowledgeFileId, KnowledgeFileMeta, MessageView, ModelChoice, NsfwRule,
+    RedactRule, SessionView, TopicRule, UrlMode, UrlRule, UsageBucket, parse_agent_update,
+    validate_agent,
+};
 pub use async_trait::async_trait;
 pub use tokio::sync::broadcast;
 pub use tokio_util::sync::CancellationToken;
