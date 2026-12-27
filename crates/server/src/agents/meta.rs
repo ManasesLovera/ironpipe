@@ -217,8 +217,15 @@ pub(crate) fn parse(kind: AgentChannelKind, credential: &Credential, body: &Valu
         (AgentChannelKind::Instagram, Some("instagram")) => {
             let account = credential.field("ig_user_id").map(str::trim);
             entries
+                // Another account of the same app must not be answered from this one.
+                .filter(|entry| {
+                    let ours = account.is_some() && text_at(entry, "/id") == account;
+                    if !ours {
+                        tracing::warn!("skipped an Instagram entry for another account");
+                    }
+                    ours
+                })
                 .flat_map(|entry| {
-                    let owner = text_at(entry, "/id");
                     list(entry, "messaging").filter_map(move |event| {
                         let message = event.get("message")?;
                         let flagged = ["is_echo", "is_self", "is_deleted", "is_unsupported"]
@@ -227,8 +234,7 @@ pub(crate) fn parse(kind: AgentChannelKind, credential: &Credential, body: &Valu
                         if flagged || message.get("attachments").is_some() {
                             return None;
                         }
-                        let sender = text_at(event, "/sender/id")
-                            .filter(|id| Some(*id) != account && Some(*id) != owner);
+                        let sender = text_at(event, "/sender/id").filter(|id| Some(*id) != account);
                         inbound(text_at(message, "/mid"), sender, text_at(message, "/text"))
                     })
                 })

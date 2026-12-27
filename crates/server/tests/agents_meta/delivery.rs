@@ -113,6 +113,36 @@ async fn an_instagram_text_is_answered_and_echoes_are_ignored() {
 }
 
 #[tokio::test]
+async fn another_instagram_account_of_the_app_is_not_answered() {
+    let app = TestApp::new().await;
+    let channel = app.channel(INSTAGRAM, true).await;
+    let mut payload = instagram(json!([ig_event(
+        "7",
+        json!({ "mid": "a", "text": "theirs" })
+    )]));
+    payload["entry"][0]["id"] = json!("201");
+    let ours = instagram(json!([ig_event(
+        "8",
+        json!({ "mid": "b", "text": "ours" })
+    )]));
+    payload["entry"]
+        .as_array_mut()
+        .unwrap()
+        .push(ours["entry"][0].clone());
+    app.deliver(&channel, &payload).await;
+
+    let sends = app.sends(1).await;
+    assert_eq!(
+        sends,
+        [json!({ "recipient": { "id": "8" }, "message": { "text": "re: ours" } })]
+    );
+    assert_eq!(app.prompts().await.len(), 1);
+    let sessions = app.sessions(&channel).await;
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    assert_eq!(sessions[0].1, "ig:8");
+}
+
+#[tokio::test]
 async fn a_repeated_delivery_runs_no_second_turn() {
     let app = TestApp::new().await;
     let channel = app.channel(WHATSAPP, true).await;
