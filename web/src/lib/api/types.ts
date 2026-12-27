@@ -233,7 +233,8 @@ export interface WorkflowSummary {
   archived: boolean;
   created_at: Timestamp;
   updated_at: Timestamp;
-  last_run?: { id: string; status: RunStatus; started_at: Timestamp | null } | null;
+  /** The latest stored run, or null before the first one. */
+  last_run: { id: string; status: RunStatus; started_at: Timestamp | null } | null;
 }
 
 export interface WorkflowDetail {

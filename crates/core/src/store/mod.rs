@@ -34,8 +34,8 @@ pub use run::{
 pub use suspension::{ClaimKey, ClaimOutcome, Suspension, SuspensionStore};
 pub use workflow::{
     ActiveTrigger, Publish, TriggerFilter, TriggerKind, TriggerSpec, VersionSummary,
-    WorkflowFilter, WorkflowPage, WorkflowRecord, WorkflowSort, WorkflowStore, WorkflowSummary,
-    WorkflowVersion,
+    WorkflowFilter, WorkflowLastRun, WorkflowPage, WorkflowRecord, WorkflowSort, WorkflowStore,
+    WorkflowSummary, WorkflowVersion,
 };
 
 use crate::WorkflowId;

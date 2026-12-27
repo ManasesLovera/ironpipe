@@ -186,7 +186,17 @@ impl Data {
     }
 }
 
-fn summary(record: &WorkflowRecord) -> WorkflowSummary {
+fn summary(data: &Data, record: &WorkflowRecord) -> WorkflowSummary {
+    let last_run = data
+        .runs
+        .values()
+        .filter(|r| r.run.workflow_id == record.id)
+        .max_by_key(|r| (r.run.created_at, r.run.id))
+        .map(|r| WorkflowLastRun {
+            id: r.run.id,
+            status: r.status,
+            started_at: r.started_at,
+        });
     WorkflowSummary {
         id: record.id,
         name: record.draft.name.clone(),
@@ -195,6 +205,7 @@ fn summary(record: &WorkflowRecord) -> WorkflowSummary {
         archived: record.archived,
         created_at: record.created_at,
         updated_at: record.updated_at,
+        last_run,
     }
 }
 
@@ -272,7 +283,10 @@ impl WorkflowStore for MemoryStore {
         let total = count(rows.len());
         let offset = usize::try_from(filter.offset).unwrap_or(usize::MAX);
         Ok(WorkflowPage {
-            workflows: take(rows.into_iter().skip(offset).map(summary), filter.limit),
+            workflows: take(
+                rows.into_iter().skip(offset).map(|w| summary(&data, w)),
+                filter.limit,
+            ),
             total,
         })
     }

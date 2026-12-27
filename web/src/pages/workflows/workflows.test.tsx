@@ -148,6 +148,37 @@ describe("WorkflowsPage states", () => {
   });
 });
 
+describe("WorkflowsPage last run", () => {
+  it("shows the latest run's status, or that there is none", async () => {
+    const [ran, idle] = [makeWorkflow(1), makeWorkflow(2)];
+    data.workflows = [ran, idle];
+    data.runs = [{ ...data.runs[0]!, workflow_id: ran.id, status: "failed" }];
+    openWorkflows();
+
+    const ranRow = await screen.findByRole("row", { name: /Automation 01/ });
+    expect(within(ranRow).getByText("Failed")).toBeInTheDocument();
+    expect(within(ranRow).queryByText("No runs yet")).not.toBeInTheDocument();
+    const idleRow = screen.getByRole("row", { name: /Automation 02/ });
+    expect(within(idleRow).getByText("No runs yet")).toBeInTheDocument();
+  });
+
+  it("loads the list again on every visit", async () => {
+    const workflow = makeWorkflow(1);
+    data.workflows = [workflow];
+    const run = { ...data.runs[0]!, workflow_id: workflow.id, status: "failed" as const };
+    data.runs = [];
+    const { router } = openWorkflows();
+    expect(await screen.findByText("No runs yet")).toBeInTheDocument();
+
+    await router.navigate({ to: "/credentials" });
+    await waitFor(() => expect(screen.queryByText("No runs yet")).not.toBeInTheDocument());
+    data.runs = [run];
+    await router.navigate({ to: "/" });
+    expect(await screen.findByText("Failed")).toBeInTheDocument();
+    expect(screen.queryByText("No runs yet")).not.toBeInTheDocument();
+  });
+});
+
 describe("WorkflowsPage search, sort, and row actions", () => {
   it("filters workflows by search and offers to clear when nothing matches", async () => {
     const { user } = openWorkflows();

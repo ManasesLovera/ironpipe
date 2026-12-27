@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use ironpipe_core::store::{
     ActiveTrigger, Publish, StoreError, TriggerFilter, TriggerSpec, VersionSummary, WorkflowFilter,
-    WorkflowPage, WorkflowRecord, WorkflowSort, WorkflowStore, WorkflowSummary, WorkflowVersion,
+    WorkflowLastRun, WorkflowPage, WorkflowRecord, WorkflowSort, WorkflowStore, WorkflowSummary,
+    WorkflowVersion,
 };
 use ironpipe_core::{VersionId, Workflow, WorkflowId};
 use sqlx::sqlite::SqliteRow;
@@ -12,8 +13,8 @@ use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::SqliteStore;
 use crate::util::{
-    from_json, from_ms, int, is_unique, map_sqlx, map_unique, parse_id, parse_trigger_kind, text,
-    text_opt, to_json, to_ms, trigger_kind_text, truncate,
+    from_json, from_ms, from_ms_opt, int, int_opt, is_unique, map_sqlx, map_unique, parse_enum,
+    parse_id, parse_trigger_kind, text, text_opt, to_json, to_ms, trigger_kind_text, truncate,
 };
 
 fn decode_workflow(row: &SqliteRow) -> Result<WorkflowRecord, StoreError> {
@@ -37,6 +38,15 @@ fn decode_workflow_summary(row: &SqliteRow) -> Result<WorkflowSummary, StoreErro
     let published = text_opt(row, "published_version_id")?
         .map(|s| parse_id::<VersionId>(&s))
         .transpose()?;
+    let last_run = text_opt(row, "last_run_id")?
+        .map(|id| {
+            Ok::<_, StoreError>(WorkflowLastRun {
+                id: parse_id(&id)?,
+                status: parse_enum(&text(row, "last_run_status")?, "run status")?,
+                started_at: from_ms_opt(int_opt(row, "last_run_started_at")?)?,
+            })
+        })
+        .transpose()?;
     Ok(WorkflowSummary {
         id: parse_id(&text(row, "id")?)?,
         name: text(row, "name")?,
@@ -46,6 +56,7 @@ fn decode_workflow_summary(row: &SqliteRow) -> Result<WorkflowSummary, StoreErro
         archived: int(row, "archived")? != 0,
         created_at: from_ms(int(row, "created_at")?)?,
         updated_at: from_ms(int(row, "updated_at")?)?,
+        last_run,
     })
 }
 
@@ -273,8 +284,14 @@ impl WorkflowStore for SqliteStore {
             .await
             .map_err(map_sqlx)?;
 
+        let order = match filter.sort {
+            WorkflowSort::Updated => " ORDER BY updated_at DESC, id DESC",
+            WorkflowSort::Created => " ORDER BY created_at DESC, id DESC",
+            WorkflowSort::Name => " ORDER BY lower(name) ASC, id ASC",
+        };
+        // Cut the page first, so the latest run is looked up only for its rows.
         let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
-            "SELECT id, name, revision, published_version_id, archived, created_at, updated_at \
+            "WITH page AS (SELECT id, name, revision, published_version_id, archived, created_at, updated_at \
              FROM workflows WHERE archived = ",
         );
         qb.push_bind(archived);
@@ -283,15 +300,20 @@ impl WorkflowStore for SqliteStore {
             qb.push_bind(pattern);
             qb.push(" ESCAPE '\\'");
         }
-        match filter.sort {
-            WorkflowSort::Updated => qb.push(" ORDER BY updated_at DESC, id DESC"),
-            WorkflowSort::Created => qb.push(" ORDER BY created_at DESC, id DESC"),
-            WorkflowSort::Name => qb.push(" ORDER BY lower(name) ASC, id ASC"),
-        };
+        qb.push(order);
         qb.push(" LIMIT ");
         qb.push_bind(i64::from(filter.limit));
         qb.push(" OFFSET ");
         qb.push_bind(i64::try_from(filter.offset).unwrap_or(i64::MAX));
+        // `last` renames every run column, so the shared order can only mean the page's.
+        qb.push(
+            ") SELECT page.*, last.last_run_id, last.last_run_status, last.last_run_started_at \
+             FROM page LEFT JOIN (SELECT id AS last_run_id, status AS last_run_status, \
+             started_at AS last_run_started_at FROM runs) AS last \
+             ON last.last_run_id = (SELECT r.id FROM runs r WHERE r.workflow_id = page.id \
+             ORDER BY r.created_at DESC, r.id DESC LIMIT 1)",
+        );
+        qb.push(order);
 
         let rows = qb.build().fetch_all(&mut *tx).await.map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
