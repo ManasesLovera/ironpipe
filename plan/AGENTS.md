@@ -106,8 +106,10 @@ List endpoints return JSON arrays, like `/api/credentials`.
   a `web_search` tool with one string argument `query`.
 - `max_results` is 1 to 10, default 5.
 - The tool calls Exa at `POST {base}/search` with header `x-api-key` and JSON body
-  `{ "query", "numResults" }`. The base defaults to `https://api.exa.ai`; tests set
-  the `exa.api_base` setting or `IRONPIPE_EXA_API_BASE`.
+  `{ "query", "numResults", "contents": { "text": { "maxCharacters": 4000 } } }`.
+  The contents request asks Exa for page text, which a body with only `query` and
+  `numResults` usually leaves empty. The base defaults to `https://api.exa.ai`;
+  tests set the `exa.api_base` setting or `IRONPIPE_EXA_API_BASE`.
 - Results become a JSON tool message with an array of
   `{ "title", "url", "text" }`, with text truncated so one result stays under
   4,000 characters. Exa errors become a tool error message, not a model failure.
