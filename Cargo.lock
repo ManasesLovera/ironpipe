@@ -1708,6 +1708,7 @@ dependencies = [
  "futures-util",
  "ironpipe-core",
  "jsonschema",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
