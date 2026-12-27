@@ -15,6 +15,7 @@ publish = false
 ironpipe-ai = { path = "crates/ai" }
 ironpipe-core = { path = "crates/core" }
 ironpipe-engine = { path = "crates/engine" }
+ironpipe-knowledge = { path = "crates/knowledge" }
 ironpipe-nodes = { path = "crates/nodes" }
 ironpipe-script = { path = "crates/script" }
 ironpipe-server = { path = "crates/server" }
@@ -98,6 +99,11 @@ zeroize = "1.9"
 base64 = "0.23"
 hex = "0.4"
 rpassword = "8"
+
+# Office knowledge files
+# The zlib-rs feature gives flate2 a backend when this crate is built alone.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+quick-xml = "0.43"
 
 # Errors, logs, command line, files
 thiserror = "2"
