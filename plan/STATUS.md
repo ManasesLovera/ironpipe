@@ -72,7 +72,7 @@ without waiting for the rest of the earlier wave.
 | [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `feat/32-performance-and-resource-limits` | done |
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `feat/35-packaging-and-release-files` | done |
-| [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | doing |
+| [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | done |
 | [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | done |
 | [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | done |
 | [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | done |
