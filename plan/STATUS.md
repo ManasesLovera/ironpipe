@@ -80,7 +80,7 @@ without waiting for the rest of the earlier wave.
 | [42](tasks/42-agent-api.md) | Agent API and OpenAI-compatible endpoint | 14 | 40, 41 | `feat/42-agent-api` | done |
 | [43](tasks/43-agent-meta-channels.md) | Agent channels for WhatsApp Cloud and Instagram | 15 | 42 | `feat/43-agent-meta-channels` | doing |
 | [44](tasks/44-agent-whatsapp-web.md) | WhatsApp Web channel with QR pairing | 16 | 43 | `feat/44-agent-whatsapp-web` | todo |
-| [45](tasks/45-agent-schedules.md) | Agent schedules | 15 | 42 | `feat/45-agent-schedules` | doing |
+| [45](tasks/45-agent-schedules.md) | Agent schedules | 15 | 42 | `feat/45-agent-schedules` | done |
 | [46](tasks/46-agent-public-chat.md) | Agent public chat page and widget | 15 | 42 | `feat/46-agent-public-chat` | doing |
 | [47](tasks/47-agents-ui.md) | Agents section in the editor | 17 | 42, 43, 44 | `feat/47-agents-ui` | todo |
 | [48](tasks/48-agents-e2e-docs.md) | Agent end-to-end tests and documentation | 18 | 43, 44, 45, 46, 47 | `feat/48-agents-e2e-docs` | todo |
