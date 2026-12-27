@@ -33,6 +33,8 @@ import { handlers } from "@/mocks/handlers";
 import { data, resetMocks } from "@/mocks/state";
 import { createAppRouter } from "@/router";
 
+import { parseRunInput } from "./TestRunDialog";
+
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5000 });
 
@@ -177,6 +179,21 @@ function runDetail(overrides: Partial<RunDetail> = {}): RunDetail {
     ...overrides,
   };
 }
+
+describe("parseRunInput", () => {
+  it.each(["", " \n\t", "[]"])("reads %j as one empty item", (text) => {
+    expect(parseRunInput(text)).toEqual({ ok: true, items: [{ json: {} }] });
+  });
+
+  it("keeps given items and still rejects invalid input", () => {
+    expect(parseRunInput('[{"json": {"a": 1}}, {"json": {}}]')).toEqual({
+      ok: true,
+      items: [{ json: { a: 1 } }, { json: {} }],
+    });
+    expect(parseRunInput("{oops").ok).toBe(false);
+    expect(parseRunInput("[1]").ok).toBe(false);
+  });
+});
 
 describe("editor page", () => {
   it("loads the workflow, autosaves changes, and still undoes after a save", async () => {
@@ -364,6 +381,16 @@ describe("test runs", () => {
     expect(within(view.container).getByRole("group", { name: /^Is it urgent\?, If step, Success/ })).toBeInTheDocument();
     expect(within(view.container).getByText("yes · 1 item")).toBeInTheDocument();
     expect(within(view.container).queryByText(/9 items/)).not.toBeInTheDocument();
+  });
+
+  it.each(["", "[]"])("sends one empty item when the input is %j", async (text) => {
+    const { view, user } = openEditor();
+    await ready(view.container);
+    await user.click(within(view.container).getByRole("button", { name: "Test run" }));
+    const dialog = await screen.findByRole("dialog", { name: "Test run" });
+    if (text) fireEvent.change(within(dialog).getByLabelText("Input"), { target: { value: text } });
+    await user.click(within(dialog).getByRole("button", { name: "Run workflow" }));
+    await waitFor(() => expect(requests).toEqual([{ trigger_node: "chat", input: [{ json: {} }] }]));
   });
 
   it("retries reading the run detail if the connection drops as the run ends", async () => {

@@ -127,7 +127,8 @@ response of `POST /api/workflows/import` is
 
 `POST /api/workflows/{id}/run` accepts optional `trigger_node`, `input`,
 and `target_node` and returns `202` with `{ "run_id": "..." }`. `input`
-is a list of items: `[{ "json": { "name": "Ada" } }]`. `target_node`
+is a list of items: `[{ "json": { "name": "Ada" } }]`. When `input` is
+missing or empty, the run starts with one empty item. `target_node`
 stops after that step for a test run. Without `trigger_node`, a manual
 trigger is preferred, otherwise the first trigger is used.
 

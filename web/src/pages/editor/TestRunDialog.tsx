@@ -32,9 +32,12 @@ const isItem = (value: unknown): value is Item =>
   isObject(value.json) &&
   !Array.isArray(value.json);
 
-/** Reads the test input: an item list, a list of objects, or one object. */
+/**
+ * Reads the test input: an item list, a list of objects, or one object. No input means one
+ * empty item, as on the server.
+ */
 export function parseRunInput(text: string): { ok: true; items: Item[] } | { ok: false; message: string } {
-  if (!text.trim()) return { ok: true, items: [] };
+  if (!text.trim()) return { ok: true, items: [{ json: {} }] };
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -42,6 +45,7 @@ export function parseRunInput(text: string): { ok: true; items: Item[] } | { ok:
     return { ok: false, message: 'Enter valid JSON, such as [{"json": {"message": "Hi"}}].' };
   }
   if (Array.isArray(value)) {
+    if (value.length === 0) return { ok: true, items: [{ json: {} }] };
     if (value.every(isItem)) return { ok: true, items: value };
     if (value.every(isObject)) return { ok: true, items: value.map((json) => ({ json })) };
     return { ok: false, message: 'Each input entry must be an object, or an item like {"json": {...}}.' };
@@ -116,8 +120,7 @@ export function TestRunDialog({
       setStartError("Add a trigger step before running this workflow.");
       return;
     }
-    const request: ManualRunRequest = { trigger_node: selected.id };
-    if (parsed.items.length > 0) request.input = parsed.items;
+    const request: ManualRunRequest = { trigger_node: selected.id, input: parsed.items };
     if (target === "step" && targetNodeId) request.target_node = targetNodeId;
     setSubmitting(true);
     try {
@@ -192,7 +195,7 @@ export function TestRunDialog({
               ) : null}
               <Field
                 label="Input"
-                hint='Items as JSON, such as [{"json": {"message": "Hi"}}]. Leave empty for no input.'
+                hint='Items as JSON, such as [{"json": {"message": "Hi"}}]. Leave empty to pass one empty item.'
                 error={touched ? (inputError ?? undefined) : undefined}
               >
                 {(control) => (
@@ -201,7 +204,7 @@ export function TestRunDialog({
                     value={text}
                     spellcheck={false}
                     className="max-h-48 font-mono text-sm"
-                    placeholder="[]"
+                    placeholder='[{"json": {}}]'
                     onChange={(event) => {
                       setText(event.currentTarget.value);
                       if (touched) validate(event.currentTarget.value);
