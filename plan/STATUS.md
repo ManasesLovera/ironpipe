@@ -30,6 +30,7 @@ without waiting for the rest of the earlier wave.
 | 18 | 48 | 1 |
 | 19 | 49 | 1 |
 | 20 | 50 | 1 |
+| 21 | 51 | 1 |
 
 ## Tasks
 
@@ -71,7 +72,7 @@ without waiting for the rest of the earlier wave.
 | [32](tasks/32-performance.md) | Performance and resource limits | 9 | 30 | `feat/32-performance-and-resource-limits` | done |
 | [33](tasks/33-examples-docs.md) | Documentation and example workflows | 9 | 30 | `feat/33-documentation-and-example-workflows` | done |
 | [35](tasks/35-packaging.md) | Packaging and release files | 10 | 31, 32, 33, 34 | `feat/35-packaging-and-release-files` | done |
-| [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | doing |
+| [36](tasks/36-acceptance.md) | Final acceptance | 11 | 35 | `docs/36-acceptance` | todo |
 | [38](tasks/38-setup-profile.md) | Setup asks for full name and email | 12 | None | `feat/38-setup-profile` | done |
 | [39](tasks/39-agent-core-storage.md) | Agent core types and storage | 12 | None | `feat/39-agent-core-storage` | done |
 | [40](tasks/40-agent-runtime.md) | Agent runtime | 13 | 39 | `feat/40-agent-runtime` | done |
@@ -85,6 +86,7 @@ without waiting for the rest of the earlier wave.
 | [48](tasks/48-agents-e2e-docs.md) | Agent end-to-end tests and documentation | 18 | 43, 44, 45, 46, 47 | `feat/48-agents-e2e-docs` | todo |
 | [49](tasks/49-acceptance-round-2.md) | Final acceptance round 2 | 19 | 48 | `docs/49-acceptance` | todo |
 | [50](tasks/50-security-readme.md) | Security audit and final README | 20 | 49 | `docs/50-security-readme` | todo |
+| [51](tasks/51-fix-phase1-defects.md) | Fix phase 1 acceptance defects | 21 | None | `fix/51-acceptance-defects` | doing |
 
 ## Decisions
 
@@ -93,7 +95,7 @@ without waiting for the rest of the earlier wave.
 - The harness names the branches, so they can differ from the ones planned here.
 - License: MIT OR Apache-2.0.
 - Dates and times stay on `chrono`, because `croner` builds on it.
-- Task 36 final acceptance was restarted on current main after fixing the profile route contract; task 49 remains final acceptance round 2 after phase 2.
+- Task 36 final acceptance was restarted and found four high defects (D-01 to D-04); task 51 fixes them with Opus as coder, then task 36 is rerun. Task 49 remains final acceptance round 2 after phase 2.
 - Phase 2 agents are separate from workflows; workflow tools run published workflow versions.
 - Model choices use existing OpenAI-compatible `ai` credentials with ordered fallbacks; provider
   presets are base URLs, not new adapter code.
