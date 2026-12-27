@@ -336,6 +336,17 @@ async fn refuses_database_from_newer_migration_version() {
     );
 }
 
+/// The workflow list query: the latest run must come from index lookups, not a scan.
+const LIST_WITH_LAST_RUN: &str = "EXPLAIN QUERY PLAN \
+    WITH page AS (SELECT id, updated_at FROM workflows WHERE archived = 0 \
+    ORDER BY updated_at DESC, id DESC LIMIT 20 OFFSET 0) \
+    SELECT page.*, last.last_run_id, last.last_run_status, last.last_run_started_at \
+    FROM page LEFT JOIN (SELECT id AS last_run_id, status AS last_run_status, \
+    started_at AS last_run_started_at FROM runs) AS last \
+    ON last.last_run_id = (SELECT r.id FROM runs r WHERE r.workflow_id = page.id \
+    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) \
+    ORDER BY updated_at DESC, id DESC";
+
 #[tokio::test]
 async fn query_plans_use_indexes() {
     let (_dir, store) = open_temp().await;
@@ -406,6 +417,14 @@ async fn query_plans_use_indexes() {
         (
             "chat_messages_session_idx",
             "EXPLAIN QUERY PLAN SELECT role, content, created_at FROM chat_messages WHERE workflow_id = 'w' AND session_id = 's' ORDER BY rowid DESC LIMIT 20",
+        ),
+        (
+            "runs_workflow_created_idx (workflow_id=?)",
+            LIST_WITH_LAST_RUN,
+        ),
+        (
+            "SEARCH runs USING INDEX sqlite_autoindex_runs_1 (id=?)",
+            LIST_WITH_LAST_RUN,
         ),
     ];
 

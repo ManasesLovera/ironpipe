@@ -279,6 +279,12 @@ async fn run_workflow(
         ));
     }
 
+    // A manual run always starts with an item; with none, every step would be skipped.
+    let input = request
+        .input
+        .filter(|items| !items.is_empty())
+        .unwrap_or_else(|| vec![Item::default()]);
+
     let run_id = RunId::new();
     let run_request = RunRequest {
         run_id,
@@ -287,7 +293,7 @@ async fn run_workflow(
         definition,
         trigger_node,
         mode: RunMode::Manual,
-        input: request.input.unwrap_or_default(),
+        input,
         target_node: request.target_node,
         reuse: BTreeMap::new(),
         parent: None,

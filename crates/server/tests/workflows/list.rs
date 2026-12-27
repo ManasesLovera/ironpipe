@@ -58,6 +58,7 @@ async fn list_sorts_searches_and_pages() {
         "archived",
         "created_at",
         "updated_at",
+        "last_run",
     ]
     .into_iter()
     .collect();
@@ -95,6 +96,47 @@ async fn list_sorts_searches_and_pages() {
     // Empty values from the client mean no filter.
     let page = list(&app, &cookie, "search=&sort=&offset=&limit=").await;
     assert_eq!(page["total"], json!(3));
+}
+
+#[tokio::test]
+async fn list_shows_the_latest_run() {
+    let (app, cookie) = app().await;
+    let workflow = create(&app, &cookie, manual_workflow("Runs")).await;
+    let page = list(&app, &cookie, "").await;
+    assert_eq!(page["workflows"][0]["last_run"], Value::Null);
+
+    let path = format!("/api/workflows/{}/run", workflow["id"].as_str().unwrap());
+    let started = app
+        .call(Method::POST, &path)
+        .session(&cookie)
+        .json(json!({}))
+        .send()
+        .await;
+    assert_eq!(started.status, StatusCode::ACCEPTED, "{}", started.text);
+    let run_id = started.json["run_id"].as_str().unwrap();
+    let run = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let run = app
+                .call(Method::GET, &format!("/api/runs/{run_id}"))
+                .session(&cookie)
+                .send()
+                .await
+                .json;
+            if !run["ended_at"].is_null() {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the run ends");
+
+    assert!(run["started_at"].is_string(), "{run}");
+    let page = list(&app, &cookie, "").await;
+    assert_eq!(
+        page["workflows"][0]["last_run"],
+        json!({ "id": run_id, "status": "success", "started_at": run["started_at"] })
+    );
 }
 
 #[tokio::test]

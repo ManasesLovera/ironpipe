@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::StoreError;
-use crate::{VersionId, Workflow, WorkflowId};
+use crate::{RunId, RunStatus, VersionId, Workflow, WorkflowId};
 
 /// A workflow with its draft.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -24,6 +24,17 @@ pub struct WorkflowRecord {
     pub updated_at: DateTime<Utc>,
 }
 
+/// The latest run of a workflow, as shown in the workflow list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkflowLastRun {
+    /// ID.
+    pub id: RunId,
+    /// Status.
+    pub status: RunStatus,
+    /// When it started; `None` while queued.
+    pub started_at: Option<DateTime<Utc>>,
+}
+
 /// A row of the workflow list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkflowSummary {
@@ -41,6 +52,8 @@ pub struct WorkflowSummary {
     pub created_at: DateTime<Utc>,
     /// Time of the last change.
     pub updated_at: DateTime<Utc>,
+    /// The stored run created last, in any mode. Ties go to the highest ID.
+    pub last_run: Option<WorkflowLastRun>,
 }
 
 /// Order of the workflow list. Ties are broken by ID in the same direction.

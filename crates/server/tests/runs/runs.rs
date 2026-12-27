@@ -101,6 +101,33 @@ async fn manual_run_of_a_draft_passes_input_and_returns_step_data_lazily() {
 }
 
 #[tokio::test]
+async fn manual_run_without_input_passes_one_empty_item() {
+    let app = TestApp::new().await;
+    let cookie = app.setup().await;
+    let workflow = WorkflowBuilder::new("Stops")
+        .spec(NodeSpec::new("start", "trigger.manual"))
+        .spec(NodeSpec::new("stop", "logic.stop").with_params(json!({ "message": "boom" })))
+        .edge("start", "stop")
+        .build();
+    let workflow_id = app.seed_workflow(workflow).await.to_string();
+
+    for body in [json!({}), json!({ "input": null }), json!({ "input": [] })] {
+        let run_id = start_manual(&app, &cookie, &workflow_id, body.clone()).await;
+        let stored = app.wait_terminal(run_id).await;
+        assert_eq!(stored.run.status, RunStatus::Failed, "{body}");
+        let error = stored.run.error.expect("run error");
+        assert_eq!(error.node_id.as_deref(), Some("stop"), "{body}");
+        assert_eq!(stored.run.run.input, [Item::default()], "{body}");
+    }
+
+    // Given items are passed as they are.
+    let body = json!({ "input": [{ "json": {} }, { "json": { "message": "two" } }] });
+    let run_id = start_manual(&app, &cookie, &workflow_id, body).await;
+    let stored = app.wait_terminal(run_id).await;
+    assert_eq!(stored.run.run.input, [Item::default(), item("two")]);
+}
+
+#[tokio::test]
 async fn manual_run_honours_target_step_and_trigger_choice() {
     let app = TestApp::new().await;
     let cookie = app.setup().await;

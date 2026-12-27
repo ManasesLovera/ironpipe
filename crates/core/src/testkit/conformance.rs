@@ -154,6 +154,7 @@ where
     publishing(make().await).await;
     runs(make().await).await;
     run_lists(make().await).await;
+    last_runs(make().await).await;
     suspensions(make().await).await;
     credentials(make().await).await;
     variables_and_settings(make().await).await;
@@ -480,6 +481,96 @@ pub async fn run_lists(store: impl Store) {
         ..all
     };
     assert_eq!(list(filter).await, [c.max(b), c.min(b)]);
+}
+
+/// The latest run on each row of the workflow list.
+pub async fn last_runs(store: impl Store) {
+    let wf = workflow(&store, "Alpha").await;
+    let other = workflow(&store, "Beta").await;
+    let idle = workflow(&store, "Gamma").await;
+    let all = WorkflowFilter {
+        sort: WorkflowSort::Name,
+        limit: 10,
+        ..WorkflowFilter::default()
+    };
+    let list = async |filter: &WorkflowFilter| {
+        let page = store.list_workflows(filter).await.unwrap();
+        page.workflows
+            .into_iter()
+            .map(|w| (w.id, w.last_run))
+            .collect::<Vec<_>>()
+    };
+    let last = |id, status, started_at| {
+        Some(WorkflowLastRun {
+            id,
+            status,
+            started_at,
+        })
+    };
+    assert_eq!(list(&all).await, [(wf, None), (other, None), (idle, None)]);
+
+    // Inserted out of order: creation time decides, then the ID.
+    let a = run(&store, wf, 3).await;
+    let b = run(&store, wf, 3).await;
+    let old = run(&store, wf, 1).await;
+    let (second, first) = (a.min(b), a.max(b));
+    let others = run(&store, other, 9).await;
+    for (id, status) in [
+        (old, RunStatus::Success),
+        (second, RunStatus::Failed),
+        (others, RunStatus::Waiting),
+    ] {
+        store
+            .set_run_status(id, RunStatus::Running, None, at(10))
+            .await
+            .unwrap();
+        store
+            .set_run_status(id, status, None, at(11))
+            .await
+            .unwrap();
+    }
+    let others = last(others, RunStatus::Waiting, Some(at(10)));
+    assert_eq!(
+        list(&all).await,
+        [
+            (wf, last(first, RunStatus::Queued, None)),
+            (other, others.clone()),
+            (idle, None),
+        ]
+    );
+
+    // The run is read for the rows of the page, whatever selects them.
+    let page = WorkflowFilter {
+        offset: 1,
+        limit: 1,
+        ..all.clone()
+    };
+    assert_eq!(list(&page).await, [(other, others.clone())]);
+    let search = WorkflowFilter {
+        search: Some("BET".into()),
+        ..all.clone()
+    };
+    assert_eq!(list(&search).await, [(other, others.clone())]);
+    store.set_archived(other, true, at(12)).await.unwrap();
+    let archived = WorkflowFilter {
+        archived: true,
+        ..all.clone()
+    };
+    assert_eq!(list(&archived).await, [(other, others)]);
+
+    // Deleting the latest run shows the one before it, then none.
+    store
+        .set_run_status(first, RunStatus::Cancelled, None, at(13))
+        .await
+        .unwrap();
+    for (deleted, next) in [
+        (first, last(second, RunStatus::Failed, Some(at(10)))),
+        (second, last(old, RunStatus::Success, Some(at(10)))),
+        (old, None),
+    ] {
+        store.delete_run(deleted).await.unwrap();
+        assert_eq!(list(&all).await, [(wf, next), (idle, None)]);
+    }
 }
 
 /// Claim once, due timers, child lookup, cancellation, and crash recovery.

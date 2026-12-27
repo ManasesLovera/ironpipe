@@ -74,6 +74,8 @@ export function WorkflowsPage() {
   const query = useQuery({
     queryKey: ["workflows", { search: trimmedSearch, sort }],
     queryFn: ({ signal }) => api.workflows({ search: trimmedSearch || undefined, sort }, signal),
+    // Runs change the list without a mutation here, so refresh it on every visit.
+    staleTime: 0,
   });
 
   const commands = useMemo(
