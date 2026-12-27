@@ -1,5 +1,6 @@
 //! Background services started with the server.
 
+mod agent_scheduler;
 mod error_workflows;
 pub(crate) mod listen;
 mod retention;
@@ -13,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::state::AppState;
 
 pub(crate) fn start(state: &AppState, tasks: &mut JoinSet<()>, shutdown: &CancellationToken) {
+    agent_scheduler::start(state, tasks, shutdown);
     error_workflows::start(state, tasks, shutdown);
     listen::start(state, tasks, shutdown);
     retention::start(state, tasks, shutdown);
