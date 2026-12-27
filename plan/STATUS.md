@@ -86,7 +86,7 @@ without waiting for the rest of the earlier wave.
 | [48](tasks/48-agents-e2e-docs.md) | Agent end-to-end tests and documentation | 18 | 43, 44, 45, 46, 47 | `feat/48-agents-e2e-docs` | todo |
 | [49](tasks/49-acceptance-round-2.md) | Final acceptance round 2 | 19 | 48 | `docs/49-acceptance` | todo |
 | [50](tasks/50-security-readme.md) | Security audit and final README | 20 | 49 | `docs/50-security-readme` | todo |
-| [51](tasks/51-fix-phase1-defects.md) | Fix phase 1 acceptance defects | 21 | None | `fix/51-acceptance-defects` | doing |
+| [51](tasks/51-fix-phase1-defects.md) | Fix phase 1 acceptance defects | 21 | None | `feat/51-fix-acceptance-defects` | done |
 
 ## Decisions
 
