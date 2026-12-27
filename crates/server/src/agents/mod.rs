@@ -5,6 +5,7 @@ pub(crate) mod meta;
 mod runner;
 mod turn;
 mod validate;
+pub(crate) mod whatsapp_web;
 
 use std::sync::Arc;
 
@@ -16,6 +17,13 @@ pub(crate) use knowledge::{UploadError, add_file};
 pub(crate) use runner::EngineWorkflowRunner;
 pub(crate) use turn::{Turn, TurnItem};
 pub(crate) use validate::{check_references, unique_slug};
+pub(crate) use whatsapp_web::{
+    Action as WhatsAppWebAction, Status as WhatsAppWebStatus, WhatsAppWebService,
+};
+pub use whatsapp_web::{
+    WhatsAppWebConnection, WhatsAppWebError, WhatsAppWebEvent, WhatsAppWebFault,
+    WhatsAppWebMessage, WhatsAppWebMode, WhatsAppWebTransport,
+};
 
 /// Notices kept for a subscriber that falls behind.
 const CHANGE_CAPACITY: usize = 64;

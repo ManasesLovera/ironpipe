@@ -2,6 +2,7 @@
 
 mod agent_chat;
 mod agent_hooks;
+mod agent_whatsapp_web;
 mod agents;
 mod assets;
 mod auth;
@@ -28,6 +29,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .merge(agent_chat::router())
         .merge(agent_hooks::router())
+        .merge(agent_whatsapp_web::router())
         .merge(agents::router())
         .merge(assets::router())
         .merge(auth::router())

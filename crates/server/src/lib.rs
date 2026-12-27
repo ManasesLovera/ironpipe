@@ -27,7 +27,10 @@ use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
 };
 
-pub use agents::{AgentChange, AgentChangeKind};
+pub use agents::{
+    AgentChange, AgentChangeKind, WhatsAppWebConnection, WhatsAppWebError, WhatsAppWebEvent,
+    WhatsAppWebFault, WhatsAppWebMessage, WhatsAppWebMode, WhatsAppWebTransport,
+};
 pub use auth::{ResetPasswordError, reset_password};
 pub use config::{Config, ConfigError, ConfigOverrides};
 pub use secrets::{SecretService, SecretsError};

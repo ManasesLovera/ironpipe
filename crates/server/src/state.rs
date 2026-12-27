@@ -14,7 +14,9 @@ use ironpipe_store::SqliteStore;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use crate::agents::{AgentChange, AgentService, EngineWorkflowRunner};
+use crate::agents::{
+    AgentChange, AgentService, EngineWorkflowRunner, WhatsAppWebService, WhatsAppWebTransport,
+};
 use crate::auth::RateLimiter;
 use crate::config::{Config, ConfigError, TIMEZONE_SETTING, parse_public_url};
 use crate::secrets::{self, SecretService, SecretsError};
@@ -89,6 +91,7 @@ pub struct AppState {
     setup: Arc<SetupInfo>,
     shutdown: CancellationToken,
     agents: AgentService,
+    whatsapp_web: WhatsAppWebService,
 }
 
 impl std::fmt::Debug for AppState {
@@ -244,6 +247,7 @@ impl AppState {
             setup: Arc::new(setup),
             shutdown: CancellationToken::new(),
             agents,
+            whatsapp_web: WhatsAppWebService::new(None),
         })
     }
 
@@ -261,6 +265,20 @@ impl AppState {
             Arc::clone(&self.clock),
         );
         self
+    }
+
+    /// Replaces the connection to WhatsApp Web, before the services start.
+    ///
+    /// Exposed for tests, which must never connect to WhatsApp.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_whatsapp_web_transport(mut self, transport: Arc<dyn WhatsAppWebTransport>) -> Self {
+        self.whatsapp_web = WhatsAppWebService::new(Some(transport));
+        self
+    }
+
+    pub(crate) fn whatsapp_web(&self) -> &WhatsAppWebService {
+        &self.whatsapp_web
     }
 
     /// Subscribes to agent changes, so services can reload.

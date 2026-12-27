@@ -21,4 +21,5 @@ pub(crate) fn start(state: &AppState, tasks: &mut JoinSet<()>, shutdown: &Cancel
     scheduler::start(state, tasks, shutdown);
     telegram::start(state, tasks, shutdown);
     timers::start(state, tasks, shutdown);
+    crate::agents::whatsapp_web::start(state, tasks, shutdown);
 }
