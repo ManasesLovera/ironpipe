@@ -1,6 +1,6 @@
 # ironpipe-ai
 
-LLM client and the `ai.generate` step for ironpipe.
+LLM client, the `ai.generate` step, and the agent runtime for ironpipe.
 
 The client speaks the OpenAI chat completions protocol, so it works with OpenAI, Ollama,
 and other compatible providers. The step plugs it into workflows with conversation memory
@@ -25,6 +25,16 @@ The default timeout is 120 seconds for a whole request, including reading a stre
 
 Provider error text is trimmed to 500 characters, and the API key is replaced with
 `[redacted]` wherever it appears. Request headers are never included in error messages.
+
+## Agent runtime
+
+`agent::AgentRuntime` runs one turn of an agent in the order of `plan/AGENTS.md`: budget,
+guardrails, knowledge and history, model calls with fallbacks, the tool loop, and storage.
+The caller receives `TurnEvent`s while it runs and a `TurnOutcome` or `TurnError` at the end.
+
+- Cancel a turn with `TurnRequest::cancel`; dropping the future leaves the reply unstored.
+- When an output guardrail is on, the reply is sent in one piece after it is checked.
+- `AgentWorkflowRunner` implementations can use `agent::select_trigger`.
 
 ## Step output
 

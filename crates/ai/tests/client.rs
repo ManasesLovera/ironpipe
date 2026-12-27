@@ -528,3 +528,81 @@ async fn invalid_base_urls_are_config_errors() {
         assert!(matches!(error, AiError::Config(_)), "{base:?}: {error:?}");
     }
 }
+
+#[tokio::test]
+async fn tool_calls_are_joined_from_every_provider_shape() {
+    let server = MockServer::start().await;
+    let chunk = |calls: serde_json::Value| {
+        format!(
+            "data: {}\n\n",
+            json!({ "choices": [{ "delta": { "tool_calls": calls } }] })
+        )
+    };
+    let body = [
+        // No index: a new ID starts a call, anything else continues the last one.
+        chunk(json!([{ "id": "a", "function": { "name": "one", "arguments": "{" } }])),
+        chunk(json!([{ "function": { "name": "one", "arguments": "}" } }])),
+        // Object arguments and no ID.
+        chunk(json!([{ "index": 7, "id": "b", "function": { "name": "two", "arguments": { "x": 1 } } }])),
+        // The same index with another ID is another call.
+        chunk(json!([{ "index": 7, "id": "c", "function": { "name": "three" } }])),
+        "data: [DONE]\n\n".to_owned(),
+    ]
+    .concat();
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let client = AiClient::new(&server.uri(), None, reqwest::Client::new()).unwrap();
+
+    let response = client
+        .chat_stream(&plain_request(), &mut |_| {})
+        .await
+        .unwrap();
+
+    let calls: Vec<_> = response
+        .tool_calls
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str(), c.arguments.as_str()))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            ("a", "one", "{}"),
+            ("b", "two", r#"{"x":1}"#),
+            ("c", "three", "")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_whole_reply_carries_tool_calls_and_a_nameless_call_is_an_error() {
+    for (function, expected) in [
+        (json!({ "name": "one", "arguments": "{}" }), true),
+        (json!({ "arguments": "{}" }), false),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "choices": [{
+                    "finish_reason": "tool_calls",
+                    "message": { "content": null, "tool_calls": [{ "function": function }] },
+                }],
+            })))
+            .mount(&server)
+            .await;
+        let client = AiClient::new(&server.uri(), None, reqwest::Client::new()).unwrap();
+
+        match client.chat(&plain_request()).await {
+            Ok(response) => {
+                assert!(expected);
+                assert_eq!(response.finish_reason.as_deref(), Some("tool_calls"));
+                assert!(response.tool_calls[0].id.starts_with("call_"));
+            }
+            Err(error) => {
+                assert!(!expected);
+                assert!(matches!(error, AiError::Protocol(_)));
+            }
+        }
+    }
+}

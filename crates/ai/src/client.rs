@@ -1,11 +1,11 @@
 //! The OpenAI-compatible chat completions and models client.
 
-use std::{fmt, future::Future, time::Duration};
+use std::{collections::BTreeMap, fmt, future::Future, time::Duration};
 
 use eventsource_stream::{EventStreamError, Eventsource};
 use futures_util::StreamExt;
 use ironpipe_core::{
-    CancellationToken, Credential, Secret,
+    AgentMessageId, AgentToolCall, CancellationToken, Credential, Secret,
     store::{ChatMessage, ChatRole},
 };
 use reqwest::{
@@ -27,60 +27,134 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(300);
 /// Most bytes read from an error response body.
 const ERROR_BODY_LIMIT: usize = 16 * 1024;
 
+/// Who wrote a prompt message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptRole {
+    /// Instructions.
+    System,
+    /// The person.
+    User,
+    /// The model.
+    Assistant,
+    /// The result of a tool call.
+    Tool,
+}
+
+impl From<ChatRole> for PromptRole {
+    fn from(role: ChatRole) -> Self {
+        match role {
+            ChatRole::System => Self::System,
+            ChatRole::User => Self::User,
+            ChatRole::Assistant => Self::Assistant,
+        }
+    }
+}
+
 /// One message sent to the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptMessage {
     /// Who wrote it.
-    pub role: ChatRole,
+    pub role: PromptRole,
     /// Its text.
     pub content: String,
+    /// Tools an assistant message asked for.
+    pub tool_calls: Vec<AgentToolCall>,
+    /// The call a tool message answers.
+    pub tool_call_id: Option<String>,
 }
 
 impl PromptMessage {
+    fn text(role: PromptRole, content: impl Into<String>) -> Self {
+        Self {
+            role,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
     /// A system message with instructions.
     #[must_use]
     pub fn system(content: impl Into<String>) -> Self {
-        Self {
-            role: ChatRole::System,
-            content: content.into(),
-        }
+        Self::text(PromptRole::System, content)
     }
 
     /// A user message.
     #[must_use]
     pub fn user(content: impl Into<String>) -> Self {
-        Self {
-            role: ChatRole::User,
-            content: content.into(),
-        }
+        Self::text(PromptRole::User, content)
     }
 
     /// An earlier assistant reply.
     #[must_use]
     pub fn assistant(content: impl Into<String>) -> Self {
+        Self::text(PromptRole::Assistant, content)
+    }
+
+    /// An assistant message that asked for tools.
+    #[must_use]
+    pub fn tool_request(content: impl Into<String>, tool_calls: Vec<AgentToolCall>) -> Self {
         Self {
-            role: ChatRole::Assistant,
-            content: content.into(),
+            tool_calls,
+            ..Self::text(PromptRole::Assistant, content)
+        }
+    }
+
+    /// The result of the tool call with this ID.
+    #[must_use]
+    pub fn tool_result(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            tool_call_id: Some(tool_call_id.into()),
+            ..Self::text(PromptRole::Tool, content)
         }
     }
 
     /// The message from a stored conversation.
     #[must_use]
     pub fn from_stored(message: &ChatMessage) -> Self {
-        Self {
-            role: message.role,
-            content: message.content.clone(),
-        }
+        Self::text(message.role.into(), message.content.clone())
     }
 
     fn wire(&self) -> Value {
         let role = match self.role {
-            ChatRole::System => "system",
-            ChatRole::User => "user",
-            ChatRole::Assistant => "assistant",
+            PromptRole::System => "system",
+            PromptRole::User => "user",
+            PromptRole::Assistant => "assistant",
+            PromptRole::Tool => "tool",
         };
-        json!({ "role": role, "content": self.content })
+        let mut message = json!({ "role": role, "content": self.content });
+        if !self.tool_calls.is_empty() {
+            if self.content.is_empty() {
+                message["content"] = Value::Null;
+            }
+            message["tool_calls"] = self
+                .tool_calls
+                .iter()
+                .map(|call| {
+                    json!({
+                        "id": call.id,
+                        "type": "function",
+                        "function": { "name": call.name, "arguments": call.arguments },
+                    })
+                })
+                .collect();
+        }
+        if let Some(id) = &self.tool_call_id {
+            message["tool_call_id"] = json!(id);
+        }
+        message
     }
+}
+
+/// A function the model may call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolDefinition {
+    /// Function name.
+    pub name: String,
+    /// What the model is told about it.
+    pub description: String,
+    /// JSON Schema of the arguments.
+    pub parameters: Value,
 }
 
 /// A structured output request sent to the provider.
@@ -129,6 +203,10 @@ pub struct ChatRequest {
     pub max_output_tokens: Option<u32>,
     /// Native structured output request, if any.
     pub response_format: Option<ResponseFormat>,
+    /// Tools the model may call.
+    pub tools: Vec<ToolDefinition>,
+    /// The `tool_choice` value; `"auto"` when unset. Sent only with tools.
+    pub tool_choice: Option<Value>,
 }
 
 impl ChatRequest {
@@ -141,6 +219,8 @@ impl ChatRequest {
             temperature: None,
             max_output_tokens: None,
             response_format: None,
+            tools: Vec::new(),
+            tool_choice: None,
         }
     }
 
@@ -162,6 +242,23 @@ impl ChatRequest {
         }
         if let Some(format) = &self.response_format {
             body["response_format"] = format.wire();
+        }
+        if !self.tools.is_empty() {
+            body["tools"] = self
+                .tools
+                .iter()
+                .map(|tool| {
+                    json!({
+                        "type": "function",
+                        "function": {
+                            "name": tool.name,
+                            "description": tool.description,
+                            "parameters": tool.parameters,
+                        },
+                    })
+                })
+                .collect();
+            body["tool_choice"] = self.tool_choice.clone().unwrap_or_else(|| json!("auto"));
         }
         body
     }
@@ -202,6 +299,90 @@ pub struct ChatResponse {
     pub finish_reason: Option<String>,
     /// Token counts, when reported.
     pub usage: Option<Usage>,
+    /// Tools the model asked for, in order.
+    pub tool_calls: Vec<AgentToolCall>,
+}
+
+/// Joins tool calls sent whole or as fragments.
+#[derive(Default)]
+struct ToolCalls {
+    calls: Vec<AgentToolCall>,
+    /// The position in `calls` of each provider index.
+    by_index: BTreeMap<u64, usize>,
+}
+
+impl ToolCalls {
+    fn add(&mut self, value: &Value) -> Result<(), AiError> {
+        let entries = match value {
+            Value::Null => return Ok(()),
+            Value::Array(entries) => entries,
+            _ => return Err(AiError::Protocol("the tool calls were not a list".into())),
+        };
+        for entry in entries {
+            let entry = entry
+                .as_object()
+                .ok_or_else(|| AiError::Protocol("a tool call was not a JSON object".into()))?;
+            let index = entry.get("index").and_then(Value::as_u64);
+            let id = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty());
+            let known = match index {
+                Some(index) => self.by_index.get(&index).copied(),
+                None => self.calls.len().checked_sub(1),
+            };
+            // A different ID means a new call, even where the position repeats.
+            let known = known.filter(|&at| {
+                id.is_none_or(|id| self.calls[at].id.is_empty() || self.calls[at].id == id)
+            });
+            let at = known.unwrap_or_else(|| {
+                self.calls.push(AgentToolCall {
+                    id: String::new(),
+                    name: String::new(),
+                    arguments: String::new(),
+                });
+                self.calls.len() - 1
+            });
+            if let Some(index) = index {
+                self.by_index.insert(index, at);
+            }
+            let call = &mut self.calls[at];
+            if let Some(id) = id {
+                id.clone_into(&mut call.id);
+            }
+            let Some(function) = entry.get("function").and_then(Value::as_object) else {
+                continue;
+            };
+            if call.name.is_empty()
+                && let Some(name) = function.get("name").and_then(Value::as_str)
+            {
+                name.clone_into(&mut call.name);
+            }
+            match function.get("arguments") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(piece)) => call.arguments.push_str(piece),
+                Some(object @ Value::Object(_)) => call.arguments.push_str(&object.to_string()),
+                Some(_) => {
+                    return Err(AiError::Protocol(
+                        "the tool call arguments were not text".into(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<Vec<AgentToolCall>, AiError> {
+        for call in &mut self.calls {
+            if call.name.is_empty() {
+                return Err(AiError::Protocol("a tool call had no name".into()));
+            }
+            if call.id.is_empty() {
+                call.id = format!("call_{}", AgentMessageId::new());
+            }
+        }
+        Ok(self.calls)
+    }
 }
 
 /// A client for any OpenAI-compatible chat completions API.
@@ -481,11 +662,16 @@ impl AiClient {
             Some(value) if !value.is_null() => Some(self.parse_usage(value)?),
             _ => None,
         };
+        let mut tool_calls = ToolCalls::default();
+        if let Some(calls) = message.get("tool_calls") {
+            tool_calls.add(calls)?;
+        }
         Ok(ChatResponse {
             text,
             model,
             finish_reason,
             usage,
+            tool_calls: tool_calls.finish()?,
         })
     }
 
@@ -615,6 +801,7 @@ impl AiClient {
             let mut finish_reason: Option<String> = None;
             let mut usage: Option<Usage> = None;
             let mut saw_chunk = false;
+            let mut tool_calls = ToolCalls::default();
             loop {
                 let next = self.wait(events.next()).await?;
                 let Some(item) = next else {
@@ -680,20 +867,25 @@ impl AiClient {
                             }
                             match choice.get("delta") {
                                 Some(Value::Null) | None => {}
-                                Some(Value::Object(delta)) => match delta.get("content") {
-                                    Some(Value::String(piece)) => {
-                                        if !piece.is_empty() {
-                                            text.push_str(piece);
-                                            on_text(piece);
+                                Some(Value::Object(delta)) => {
+                                    match delta.get("content") {
+                                        Some(Value::String(piece)) => {
+                                            if !piece.is_empty() {
+                                                text.push_str(piece);
+                                                on_text(piece);
+                                            }
+                                        }
+                                        Some(Value::Null) | None => {}
+                                        Some(_) => {
+                                            return Err(AiError::Protocol(
+                                                "a stream delta was not text".into(),
+                                            ));
                                         }
                                     }
-                                    Some(Value::Null) | None => {}
-                                    Some(_) => {
-                                        return Err(AiError::Protocol(
-                                            "a stream delta was not text".into(),
-                                        ));
+                                    if let Some(calls) = delta.get("tool_calls") {
+                                        tool_calls.add(calls)?;
                                     }
-                                },
+                                }
                                 Some(_) => {
                                     return Err(AiError::Protocol(
                                         "a stream choice had an invalid delta".into(),
@@ -725,6 +917,7 @@ impl AiClient {
                 model: model.unwrap_or_else(|| request.model.clone()),
                 finish_reason,
                 usage,
+                tool_calls: tool_calls.finish()?,
             })
         };
         tokio::time::timeout(self.timeout, future)
